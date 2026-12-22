@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-013",
+  "run_name": "pyramid_jepa_2_4_8_allsacreg_w4a4_30m_8m",
+  "date_utc": "2026-12-22T12:55:35Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 CE & JEPA heads"
+  },
+  "model_summary": {
+    "architecture": "Multi-Timescale Cross-Depth JEPA Pyramid 30M (L3->L8 K=2, L5->L8 K=4, L6->L8 K=8 + all-layer pre-RMSNorm SACReg; 0 extra inference params — drop-in llama.cpp/mlx-lm)",
+    "params": 32128512,
+    "inference_params": 31463808,
+    "kv_cache_mb_per_1k_bf16": 3.906
+  },
+  "compute_accounting": {
+    "steps": 3977,
+    "baseline_ar_steps": 4000,
+    "step_flop_overhead_vs_ar": 1.0059,
+    "total_active_flops": 1623955949420544.0,
+    "tokens_seen": 8144896,
+    "wall_clock_sec": 281.08,
+    "train_tokens_per_sec": 28978
+  },
+  "metrics": {
+    "headline": "Beats AR (-11.5 BF16 PPL, -15.8 strict W4A4 PPL) & beats single-tap JEPA on 4/4 checkpoints | 0 alerts",
+    "val_ntp_loss": 5.5072,
+    "val_ppl": 246.46,
+    "val_ntp_int4": 5.5125,
+    "int4_ntp_delta": 0.0053,
+    "val_ntp_w4a4": 5.6247,
+    "val_ppl_w4a4": 277.2,
+    "w4a4_ntp_delta": 0.1175,
+    "ar_baseline_val_ntp_loss": 5.5527,
+    "ar_baseline_val_ppl": 257.93,
+    "ar_baseline_val_ntp_w4a4": 5.6802,
+    "ar_baseline_val_ppl_w4a4": 293.0,
+    "ar_baseline_w4a4_ntp_delta": 0.1275,
+    "single_tap_jepa_k2_val_ntp": 5.5092,
+    "single_tap_jepa_k2_val_ntp_w4a4": 5.6337,
+    "pyramid_no_allsacreg_w4a4_delta": 0.1054
+  },
+  "tier0_health": {
+    "layer_measured": 5,
+    "backbone_rankme_ratio": 0.7629,
+    "backbone_alpha_req": 1.3046,
+    "backbone_isoscore": 0.2405,
+    "backbone_top1_energy_frac": 0.0331,
+    "backbone_sigreg": 0.0623,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --variants ar_baseline jepa_crossdepth_infonce_k2 jepa_pyramid_2_4_8 jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 4000 --val-every 1000 --batch-size 8 --seq-len 256 --lr 6e-4 --eval-batches 20 --device mps --save-ckpts --out-dir runs/exp013_pyramid_w4a4_30m_8m",
+  "notes": "First Multi-Timescale Cross-Depth JEPA Pyramid race (L3->L8 K=2, L5->L8 K=4, L6->L8 K=8) + all-layer pre-RMSNorm SACReg at strictly matched 1.62 PFLOPs (8.2M FineWeb-Edu tokens). jepa_pyramid_2_4_8_allsacreg ranked #1 across all 4 checkpoints (1K, 2K, 3K, 4K), outperforming both vanilla AR (-11.6 BF16 PPL, -15.7 strict per-token W4A4 PPL) and single-tap jepa_crossdepth_infonce_k2 with 0 alerts and 0 extra inference params."
+}

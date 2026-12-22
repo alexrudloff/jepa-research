@@ -158,6 +158,58 @@
       "exact_command": "Evaluate Procrustes OOS R^2, mKNN@10, and centroid modality gap across COCO-5K, AudioCaps, and Daily-Omni modality ablations comparing isotropic SIGReg vs MM-LeJEPA rho.",
       "pass_gate": "MM-LeJEPA beats isotropic SIGReg by >=+10% cross-modal R@1 and achieves modality gap < 0.30.",
       "falsification_criteria": "Low-pair orthogonal alignment fails to transfer to compositional audio-visual-text reasoning on OmniBench/Daily-Omni."
+    },
+    {
+      "id": "EXP-013",
+      "title": "Multi-Timescale Cross-Depth JEPA Pyramid (K=2,4,8) + All-Layer Pre-RMSNorm SACReg + Strict W4A4 Audit",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
+      "estimated_runtime": "15-20 min",
+      "hypothesis": "Stacking multi-timescale Cross-Depth InfoNCE taps (L3->L8 K=2, L5->L8 K=4, L6->L8 K=8) with all-layer pre-RMSNorm SACReg beats both vanilla AR and single-tap Cross-Depth JEPA while dramatically lowering strict per-token W4A4 (4-bit weights + 4-bit activations) PPL degradation.",
+      "exact_command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --variants ar_baseline jepa_crossdepth_infonce_k2 jepa_pyramid_2_4_8 jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 4000 --val-every 1000 --batch-size 8 --seq-len 256 --lr 6e-4 --eval-batches 20 --device mps --save-ckpts --out-dir runs/exp013_pyramid_w4a4_30m_8m",
+      "pass_gate": "Rank #1 on BF16 Val NTP and strict per-token W4A4 Val NTP at <=1.01x FLOPs and 0 extra inference params with 0 Tier-0 alerts.",
+      "falsification_criteria": "Multi-timescale pyramid trails single-tap K=2 JEPA or degrades W4A4 perplexity."
+    },
+    {
+      "id": "EXP-014",
+      "title": "Native 1.58-Bit Ternary BitNet b1.58 Text-JEPA (30M, 8.2M FineWeb-Edu Tokens, Packed 5-Trits/Byte)",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
+      "estimated_runtime": "15-20 min",
+      "hypothesis": "Combining native 1.58-bit ternary BitLinear weights {-1,0,+1} + INT8 activations with Multi-Timescale Cross-Depth Pyramid JEPA + all-layer SACReg beats 1.58-bit AR and matches/beats full-precision 16-bit BF16 AR while compressing backbone weights 10.0x.",
+      "exact_command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --quant-mode ternary_a8 --variants ar_baseline jepa_crossdepth_infonce_k2 jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 4000 --val-every 1000 --batch-size 8 --seq-len 256 --lr 1.2e-3 --eval-batches 20 --device mps --save-ckpts --out-dir runs/exp014_bitnet_158b_jepa_30m_8m",
+      "pass_gate": "Beat 1.58-bit ar_baseline at matched FLOPs, verify >=9.5x packed 5-trits/byte backbone compression with <0.005 NLL unpack delta and 0 Tier-0 alerts.",
+      "falsification_criteria": "JEPA/SACReg destabilizes ternary STE gradients or underperforms 1.58-bit AR."
+    },
+    {
+      "id": "EXP-015",
+      "title": "Native 1.58-Bit Ternary JEPA-BitNet at Exact SmolLM2-135M Scale (256.6 MB BF16 -> 35.5 MB Packed) + W1.58A4",
+      "modality": "text",
+      "status": "open",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
+      "estimated_runtime": "30-60 min",
+      "hypothesis": "Scaling our EXP-014 1.58-bit Ternary Pyramid JEPA winner to the exact 30-layer 134.5M SmolLM2-135M architecture beats both 1.58-bit AR and full-precision 16-bit BF16 SmolLM2-135M AR at matched tokens/FLOPs while shrinking backbone memory 10.0x (202.5 -> 20.25 MB) and total file size 7.23x (256.6 -> 35.5 MB with INT4 embeddings), and survives extreme W1.58A4 (4-bit activations).",
+      "exact_command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --quant-mode ternary_a8 --variants ar_baseline jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --micro-batch 4 --grad-accum 2 --seq-len 256 --lr 8e-4 --out-dir runs/exp015_bitnet_158b_135m",
+      "pass_gate": "Beat both 1.58-bit AR and EXP-009c BF16 AR (5.890 / 361.4 PPL) at 5.12M tokens with 10.0x packed backbone compression, <0.005 unpack delta, and 0 alerts.",
+      "falsification_criteria": "30-layer ternary STE gradients collapse or trail BF16 AR by >0.10 NLL."
+    },
+    {
+      "id": "EXP-016",
+      "title": "Dynamic Entropy-Gated Chunk-JEPA & Multi-Token Speculative JEPA Drafting",
+      "modality": "text",
+      "status": "open",
+      "priority": "P1",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
+      "estimated_runtime": "30-60 min",
+      "hypothesis": "Replacing fixed K=4 boundaries in HC-JEPA with learned entropy/surprise routing (compressing predictable prose 4-8x while keeping K=1 on numbers/code/JSON) OR using HC-JEPA as a multi-token speculative drafter closes EXP-002's +0.16 NLL gap while keeping 3x-4x KV-cache & bandwidth savings.",
+      "exact_command": "Implement entropy-gated boundary router or speculative draft verifier on top of jepa_lm/hc_jepa.py and race against ar_baseline at 2.44 PFLOPs (FineWeb-Edu 30M).",
+      "pass_gate": "Match or beat full-rate ar_baseline val_ntp_loss (<=0.02 NLL gap) with >=2.5x smaller KV cache or >=2.0x exact-match speculative decode speedup.",
+      "falsification_criteria": "Dynamic boundary routing or speculative drafting fails to close the gap to <=0.05 NLL or achieves <1.3x wall-clock speedup."
     }
   ]
 }

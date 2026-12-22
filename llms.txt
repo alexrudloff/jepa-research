@@ -21,6 +21,7 @@
 - research/06-open-llm-clone-target.md — Head-to-head clone targets (SmolLM2-135M, Olmicro-275M)
 - research/07-audio-soundwave-jepa.md — Raw waveform/audio JEPA (WavJEPA, GLaS-JEPA, DAAM-JEPA, AudioCALM, Vocos)
 - research/08-image-gen-and-trimodal-jepa.md — RAE/RAEv2, MF-RAE, Scale-RAE, MM-LeJEPA, unified Modality-RAE + JEPA core
+- research/09-uncharted-frontiers-and-playbooks.md — 7 uncharted Text-JEPA frontiers, llama.cpp/bitnet.cpp compatibility, Base-vs-Instruct retrofitting playbook, zero-ASR audio docking, and 6 verified engineering traps
 
 ## Runnable Code & Verification
 - evals/diagnostics.py — Tier-0 collapse, SADL, centroid-blur, Energy Score, rollout & INT4 drift diagnostics

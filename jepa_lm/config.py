@@ -25,6 +25,8 @@ class ModelConfig:
     rms_norm_eps: float = 1e-5
     tie_word_embeddings: bool = True
     dropout: float = 0.0
+    # Optional native low-bit quantization-aware training (BitNet b1.58: "ternary_a8" or "ternary_a4")
+    quant_mode: Literal["none", "ternary_a8", "ternary_a4"] = "none"
 
     @property
     def head_dim(self) -> int:
@@ -102,6 +104,11 @@ class JepaConfig:
     target_mode: JepaTargetMode = "mid_chunk"
     # Curriculum warmup fraction for lambda_jepa (0.0 -> full lambda_jepa over first frac of steps)
     jepa_warmup_frac: float = 0.0
+    # Multi-Timescale Cross-Depth JEPA Pyramid: optional tuple of (layer_frac, chunk_size) taps
+    # e.g. ((0.375, 2), (0.625, 4), (0.75, 8)) predicts K=2,4,8 future L_last semantics from early/mid/deep layers!
+    pyramid_taps: tuple[tuple[float, int], ...] = ()
+    # Apply pre-RMSNorm SACReg across ALL Transformer layers (eliminates outliers everywhere for W4A4/1.58-bit!)
+    sacreg_all_layers: bool = False
     # Dense sliding-window lookahead (supervise all T-K positions instead of only chunk boundaries)
     dense_lookahead: bool = False
     # Predictive-residual foresight skip: inject strictly-causal JEPA future prediction back into backbone

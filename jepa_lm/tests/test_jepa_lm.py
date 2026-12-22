@@ -149,6 +149,83 @@ def test_pure_future_target_modes_strict_causality_and_snr(target_mode):
     assert torch.allclose(l1[:, :16, :], l2[:, :16, :], atol=1e-5)
 
 
+def test_pyramid_jepa_allsacreg_w4a4_and_bitnet_ternary():
+    from jepa_lm.quant import w4a4_quantized_model
+
+    torch.manual_seed(5)
+    # 1. Multi-Timescale Cross-Depth JEPA Pyramid + All-Layer SACReg + W4A4 eval
+    cfg = ModelConfig.tiny_debug(vocab_size=128)
+    jcfg = JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        proj_dim_mult=0.5,
+        pyramid_taps=((0.25, 2), (0.5, 4), (0.75, 8)),
+        sacreg_all_layers=True,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+    )
+    model = JepaLlamaLM(cfg, jcfg)
+    assert len(model.pyramid_heads) == 3
+    x = torch.randint(0, 128, (4, 32))
+    out = model(x, labels=x, return_diagnostics=True)
+    assert torch.isfinite(out.loss)
+    out.loss.backward()
+
+    model.eval()
+    with torch.no_grad():
+        fp_loss = float(model(x, labels=x).ntp_loss.item())
+        with w4a4_quantized_model(model, weight_group_size=32, act_group_size=0) as n_w:
+            assert n_w > 0
+            w4_loss = float(model(x, labels=x).ntp_loss.item())
+            assert w4_loss > 0.0
+        # Confirm hooks & weights restored cleanly!
+        restored_loss = float(model(x, labels=x).ntp_loss.item())
+        assert abs(restored_loss - fp_loss) < 1e-5
+
+    # 2. Native 1.58-bit Ternary BitLinear + Pyramid JEPA backward + lossless 5-trits/byte packing
+    from jepa_lm.quant import (
+        export_bitnet_158_inference_bundle,
+        load_bitnet_158_into_standard_model,
+        pack_ternary_trits,
+        ste_ternary_weights,
+        unpack_ternary_trits,
+    )
+
+    bcfg = ModelConfig.tiny_debug(vocab_size=128)
+    bcfg.quant_mode = "ternary_a8"
+    bmodel = JepaLlamaLM(bcfg, jcfg)
+    bout = bmodel(x, labels=x)
+    assert torch.isfinite(bout.loss)
+    bout.loss.backward()
+    grads = [p.grad.norm().item() for p in bmodel.parameters() if p.grad is not None]
+    assert max(grads) > 0.0
+
+    # Verify bit-exact 5-trits/byte packing matches ste_ternary_weights & achieves ~10x backbone compression
+    sample_w = bmodel.layers[0].mlp.gate_proj.weight.detach()
+    packed, scale, shape = pack_ternary_trits(sample_w)
+    unpacked = unpack_ternary_trits(packed, scale, shape)
+    expected = ste_ternary_weights(sample_w).detach().cpu().float()
+    assert torch.allclose(unpacked, expected, atol=1e-6)
+    bundle, stats = export_bitnet_158_inference_bundle(bmodel)
+    assert stats["num_packed_bitlinear_layers"] == 7 * bcfg.num_hidden_layers
+    assert stats["backbone_compression_ratio"] >= 9.5
+    assert all("jepa" not in k and "pyramid" not in k for k in bundle["packed_bitlinear"])
+    assert all("jepa" not in k and "pyramid" not in k for k in bundle["other_bf16"])
+
+    # Verify full-model unpack into standard Llama graph preserves forward NTP loss!
+    bmodel.eval()
+    infer_cfg = ModelConfig.tiny_debug(vocab_size=128)
+    infer_model = JepaLlamaLM(infer_cfg, JepaConfig(objective="none", regularizer="none"))
+    n_loaded = load_bitnet_158_into_standard_model(infer_model, bundle, act_bits=8)
+    assert n_loaded == 7 * bcfg.num_hidden_layers
+    infer_model.eval()
+    with torch.no_grad():
+        loss_orig = float(bmodel(x, labels=x).ntp_loss.item())
+        loss_unpacked = float(infer_model(x, labels=x).ntp_loss.item())
+    assert abs(loss_unpacked - loss_orig) < 0.02
+
+
 def test_isoflop_smoke_bakeoff_all_variants():
     rows = run_bakeoff(
         preset="tiny",

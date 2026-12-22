@@ -55,7 +55,7 @@ from evals.synthetic_probes import build_full_synthetic_bench
 from jepa_lm.config import JepaConfig, ModelConfig
 from jepa_lm.data import MemmapTokenDataset
 from jepa_lm.model import JepaLlamaLM
-from jepa_lm.quant import int4_quantized_weights
+from jepa_lm.quant import int4_quantized_weights, w4a4_quantized_model
 from jepa_lm.smollm2_weights import load_smollm2_135m
 from jepa_lm.train_bakeoff import BAKEOFF_VARIANTS, select_device
 
@@ -132,6 +132,20 @@ def evaluate_135m(
             q_losses.append(float(oq.ntp_loss.item()))
     val_int4 = float(np.mean(q_losses))
 
+    # Strict W4A4 (or W1.58A4 when BitLinear) evaluation
+    rng_w4a4 = np.random.default_rng(seed)
+    w4a4_losses: list[float] = []
+    with w4a4_quantized_model(model, weight_group_size=32, act_group_size=0):
+        for _ in range(eval_batches):
+            xw = val_ds.sample_batch(batch_size, rng_w4a4, device)
+            if use_amp:
+                with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
+                    ow = model(xw, labels=xw)
+            else:
+                ow = model(xw, labels=xw)
+            w4a4_losses.append(float(ow.ntp_loss.item()))
+    val_w4a4 = float(np.mean(w4a4_losses))
+
     h_mat = np.concatenate(h_list, axis=0)
     if h_mat.shape[0] > 2048:
         idx = np.linspace(0, h_mat.shape[0] - 1, 2048, dtype=int)
@@ -152,6 +166,9 @@ def evaluate_135m(
         "val_ntp_int4": val_int4,
         "val_ppl_int4": float(math.exp(min(val_int4, 20.0))),
         "int4_ntp_delta": val_int4 - val_ntp,
+        "val_ntp_w4a4": val_w4a4,
+        "val_ppl_w4a4": float(math.exp(min(val_w4a4, 20.0))),
+        "w4a4_ntp_delta": val_w4a4 - val_ntp,
         "val_jepa_loss": float(np.mean(jepa_losses)),
         "layer_measured": model.jepa_layer,
         "tier0_metrics": health.metrics,
@@ -201,6 +218,7 @@ def evaluate_135m(
 def main() -> None:
     p = argparse.ArgumentParser(description="135M SmolLM2-135M AR vs JEPA Exact-Data Race.")
     p.add_argument("--mode", type=str, required=True, choices=["from_scratch", "continued"])
+    p.add_argument("--quant-mode", type=str, default="none", choices=["none", "ternary_a8", "ternary_a4"])
     p.add_argument("--variants", nargs="+", default=["ar_baseline", "jepa_flow_sacreg_foresight"])
     p.add_argument("--train-bin", type=str, required=True)
     p.add_argument("--val-bin", type=str, required=True)
@@ -220,6 +238,7 @@ def main() -> None:
 
     device = select_device(args.device)
     model_cfg = ModelConfig.smollm2_135m()
+    model_cfg.quant_mode = args.quant_mode
     eff_batch = args.micro_batch * args.grad_accum
     train_ds = MemmapTokenDataset(args.train_bin, seq_len=args.seq_len)
     val_ds = MemmapTokenDataset(args.val_bin, seq_len=args.seq_len)

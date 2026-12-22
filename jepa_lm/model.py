@@ -33,6 +33,15 @@ from jepa_lm.losses import (
     sigreg_loss,
     visreg_loss,
 )
+from jepa_lm.quant import BitLinear
+
+
+def _make_linear(in_f: int, out_f: int, quant_mode: str = "none") -> nn.Linear:
+    if quant_mode == "ternary_a8":
+        return BitLinear(in_f, out_f, bias=False, act_bits=8)
+    if quant_mode == "ternary_a4":
+        return BitLinear(in_f, out_f, bias=False, act_bits=4)
+    return nn.Linear(in_f, out_f, bias=False)
 
 
 class RMSNorm(nn.Module):
@@ -78,10 +87,10 @@ class GQAAttention(nn.Module):
         self.n_rep = self.n_heads // self.n_kv_heads
         self.dropout = cfg.dropout
 
-        self.q_proj = nn.Linear(cfg.hidden_size, self.n_heads * self.head_dim, bias=False)
-        self.k_proj = nn.Linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, bias=False)
-        self.v_proj = nn.Linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, bias=False)
-        self.o_proj = nn.Linear(self.n_heads * self.head_dim, cfg.hidden_size, bias=False)
+        self.q_proj = _make_linear(cfg.hidden_size, self.n_heads * self.head_dim, cfg.quant_mode)
+        self.k_proj = _make_linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, cfg.quant_mode)
+        self.v_proj = _make_linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, cfg.quant_mode)
+        self.o_proj = _make_linear(self.n_heads * self.head_dim, cfg.hidden_size, cfg.quant_mode)
 
     def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
         b, t, _ = x.shape
@@ -111,9 +120,9 @@ class GQAAttention(nn.Module):
 class SwiGLUMLP(nn.Module):
     def __init__(self, cfg: ModelConfig) -> None:
         super().__init__()
-        self.gate_proj = nn.Linear(cfg.hidden_size, cfg.intermediate_size, bias=False)
-        self.up_proj = nn.Linear(cfg.hidden_size, cfg.intermediate_size, bias=False)
-        self.down_proj = nn.Linear(cfg.intermediate_size, cfg.hidden_size, bias=False)
+        self.gate_proj = _make_linear(cfg.hidden_size, cfg.intermediate_size, cfg.quant_mode)
+        self.up_proj = _make_linear(cfg.hidden_size, cfg.intermediate_size, cfg.quant_mode)
+        self.down_proj = _make_linear(cfg.intermediate_size, cfg.hidden_size, cfg.quant_mode)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
@@ -464,7 +473,18 @@ class JepaLlamaLM(nn.Module):
             target_dim = self.salt_teacher.model_cfg.hidden_size
 
         self.jepa_head: JepaPredictorHead | None = None
-        if self.jepa_cfg.objective != "none":
+        self.pyramid_heads: nn.ModuleList = nn.ModuleList()
+        self.pyramid_layers: list[int] = []
+        if self.jepa_cfg.pyramid_taps and self.jepa_cfg.objective != "none":
+            from dataclasses import replace as _dc_replace
+
+            n_l = model_cfg.num_hidden_layers
+            for frac, k_sz in self.jepa_cfg.pyramid_taps:
+                l_idx = max(1, min(int(round(frac * n_l)), n_l - 1)) if n_l > 1 else 1
+                tap_cfg = _dc_replace(self.jepa_cfg, chunk_size=k_sz, pyramid_taps=())
+                self.pyramid_layers.append(l_idx)
+                self.pyramid_heads.append(JepaPredictorHead(model_cfg.hidden_size, tap_cfg, target_dim=target_dim))
+        elif self.jepa_cfg.objective != "none":
             self.jepa_head = JepaPredictorHead(model_cfg.hidden_size, self.jepa_cfg, target_dim=target_dim)
 
         self.apply(self._init_weights)
@@ -495,7 +515,11 @@ class JepaLlamaLM(nn.Module):
         # Backbone non-embedding params
         backbone_non_emb = sum(
             p.numel() for n, p in self.named_parameters()
-            if p.requires_grad and "embed_tokens" not in n and "lm_head" not in n and "jepa_head" not in n
+            if p.requires_grad
+            and "embed_tokens" not in n
+            and "lm_head" not in n
+            and "jepa_head" not in n
+            and "pyramid_heads" not in n
         )
         # Include lm_head matmul cost (2*V*D fwd, 4*V*D bwd = 6*V*D)
         lm_head_params = c.vocab_size * c.hidden_size
@@ -503,16 +527,22 @@ class JepaLlamaLM(nn.Module):
         base_flops = 6.0 * float(backbone_non_emb + lm_head_params) * tokens + attn_flops
 
         jepa_flops = 0.0
+        heads_to_count: list[JepaPredictorHead] = []
         if self.jepa_head is not None:
-            proj_pred_params = sum(p.numel() for p in self.jepa_head.projector.parameters()) + sum(
-                p.numel() for p in self.jepa_head.predictor.parameters()
+            heads_to_count.append(self.jepa_head)
+        for ph in self.pyramid_heads:
+            assert isinstance(ph, JepaPredictorHead)
+            heads_to_count.append(ph)
+        for head in heads_to_count:
+            hcfg = head.cfg
+            proj_pred_params = sum(p.numel() for p in head.projector.parameters()) + sum(
+                p.numel() for p in head.predictor.parameters()
             )
-            # Rate is all tokens if dense_lookahead else chunk rate (tokens / chunk_size)
-            n_pairs = tokens if self.jepa_cfg.dense_lookahead else (tokens / float(max(self.jepa_cfg.chunk_size, 1)))
-            mult = self.jepa_cfg.energy_samples if self.jepa_cfg.objective == "energy" else 1
+            n_pairs = tokens if hcfg.dense_lookahead else (tokens / float(max(hcfg.chunk_size, 1)))
+            mult = hcfg.energy_samples if hcfg.objective == "energy" else 1
             jepa_flops += 6.0 * float(proj_pred_params) * n_pairs * float(mult)
-            if self.jepa_cfg.use_foresight_skip and self.jepa_head.foresight_out is not None:
-                f_params = proj_pred_params + sum(p.numel() for p in self.jepa_head.foresight_out.parameters())
+            if hcfg.use_foresight_skip and head.foresight_out is not None:
+                f_params = proj_pred_params + sum(p.numel() for p in head.foresight_out.parameters())
                 jepa_flops += 6.0 * float(f_params) * tokens
 
         salt_flops = 0.0
@@ -549,12 +579,18 @@ class JepaLlamaLM(nn.Module):
         cos, sin = _build_rope_cache(t, self.model_cfg.head_dim, self.model_cfg.rope_theta, x.device, x.dtype)
 
         h_mid: torch.Tensor | None = None
+        layer_states: dict[int, torch.Tensor] = {}
+        need_layers = set(self.pyramid_layers)
+        if self.jepa_cfg.sacreg_all_layers:
+            need_layers.update(range(1, len(self.layers) + 1))
         for idx, blk in enumerate(self.layers, start=1):
             x = blk(x, cos, sin)
             if idx == self.jepa_layer:
                 h_mid = x
                 if self.jepa_head is not None and self.jepa_cfg.use_foresight_skip:
                     x = x + self.jepa_head.compute_foresight_residual(h_mid)
+            if idx in need_layers:
+                layer_states[idx] = x
 
         h_last = self.norm(x)
         logits = self.lm_head(h_last)
@@ -577,7 +613,45 @@ class JepaLlamaLM(nn.Module):
         stp_l = zero
         diag: dict[str, torch.Tensor] = {}
 
-        if self.jepa_head is not None and h_mid is not None:
+        if len(self.pyramid_heads) > 0:
+            # Multi-Timescale Cross-Depth JEPA Pyramid: average JEPA/reg/SADL cleanly across all taps!
+            j_sum = zero
+            r_sum = zero
+            s_sum = zero
+            n_taps = float(len(self.pyramid_heads))
+            j_out: dict[str, torch.Tensor] = {}
+            with torch.autocast(device_type=x.device.type, enabled=False):
+                for l_idx, head in zip(self.pyramid_layers, self.pyramid_heads):
+                    h_tap = layer_states[l_idx]
+                    j_out = head.forward_and_loss(
+                        h_tap.float(),
+                        salt_target_chunks=None,
+                        token_embeds=tok_emb.detach().float(),
+                        h_last=h_last.detach().float(),
+                    )
+                    j_sum = j_sum + j_out["jepa_loss"] / n_taps
+                    r_sum = r_sum + j_out["reg_loss"] / n_taps
+                    s_sum = s_sum + j_out["sadl_loss"] / n_taps
+                    if return_diagnostics and l_idx == self.jepa_layer and "h_ctx" in j_out:
+                        diag = {
+                            "h_ctx": j_out["h_ctx"],
+                            "z_ctx": j_out["z_ctx"],
+                            "z_pred": j_out["z_pred"],
+                            "z_tgt": j_out["z_tgt"],
+                            "h_last": h_last[:, -1, :].detach(),
+                        }
+                if return_diagnostics and not diag and "h_ctx" in j_out:
+                    diag = {
+                        "h_ctx": j_out["h_ctx"],
+                        "z_ctx": j_out["z_ctx"],
+                        "z_pred": j_out["z_pred"],
+                        "z_tgt": j_out["z_tgt"],
+                        "h_last": h_last[:, -1, :].detach(),
+                    }
+            jepa_loss = j_sum
+            reg_loss = r_sum
+            sadl_l = s_sum
+        elif self.jepa_head is not None and h_mid is not None:
             salt_chunks = None
             if self.jepa_cfg.objective == "salt" and self.salt_teacher is not None:
                 with torch.no_grad():
@@ -607,7 +681,7 @@ class JepaLlamaLM(nn.Module):
                     "h_last": h_last[:, -1, :].detach(),
                 }
 
-        elif self.jepa_head is None and h_mid is not None and self.jepa_cfg.regularizer != "none":
+        elif self.jepa_head is None and h_mid is not None and self.jepa_cfg.regularizer != "none" and not self.jepa_cfg.sacreg_all_layers:
             # Pure backbone geometry regularization ablation (e.g., ar_sacreg_only without JEPA predictor!)
             k = self.jepa_cfg.chunk_size
             n_c = t // k
@@ -620,6 +694,18 @@ class JepaLlamaLM(nn.Module):
                         reg_loss = visreg_loss(h_ctx_only.float(), num_slices=self.jepa_cfg.num_slices)
                     elif self.jepa_cfg.regularizer == "sigreg":
                         reg_loss = sigreg_loss(h_ctx_only.float(), num_slices=self.jepa_cfg.num_slices)
+
+        # Optional ALL-LAYER pre-RMSNorm SACReg: kills activation outliers at EVERY layer for W4A4 / 1.58-bit!
+        if self.jepa_cfg.sacreg_all_layers and layer_states:
+            k_sub = max(self.jepa_cfg.chunk_size, 4)
+            n_c = t // k_sub
+            if n_c >= 2:
+                with torch.autocast(device_type=x.device.type, enabled=False):
+                    all_r = zero
+                    for h_l in layer_states.values():
+                        h_sub = h_l[:, : n_c * k_sub, :].view(b, n_c, k_sub, -1)[:, :-1, -1, :].reshape(-1, h_l.shape[-1])
+                        all_r = all_r + sacreg_loss(h_sub.float()) / float(len(layer_states))
+                    reg_loss = all_r
 
         if self.jepa_cfg.use_local_stp and h_mid is not None:
             stp_l = local_stp_loss(h_mid, window=self.jepa_cfg.stp_window)

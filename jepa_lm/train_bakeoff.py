@@ -39,7 +39,7 @@ from evals.diagnostics import (
 from jepa_lm.config import JepaConfig, ModelConfig
 from jepa_lm.data import MemmapTokenDataset, SyntheticBranchingCorpus
 from jepa_lm.model import JepaLlamaLM
-from jepa_lm.quant import int4_quantized_weights
+from jepa_lm.quant import int4_quantized_weights, w4a4_quantized_model
 
 
 BAKEOFF_VARIANTS: dict[str, JepaConfig] = {
@@ -247,6 +247,37 @@ BAKEOFF_VARIANTS: dict[str, JepaConfig] = {
         lambda_reg=0.05,
         lambda_sadl=0.05,
     ),
+    "ar_allsacreg_only": JepaConfig(
+        objective="none",
+        regularizer="sacreg",
+        sacreg_all_layers=True,
+        lambda_reg=0.05,
+    ),
+    "jepa_pyramid_2_4_8": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        chunk_size=2,
+        proj_dim_mult=0.5,
+        pyramid_taps=((0.375, 2), (0.625, 4), (0.75, 8)),
+        jepa_warmup_frac=0.2,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_pyramid_2_4_8_allsacreg": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        chunk_size=2,
+        proj_dim_mult=0.5,
+        pyramid_taps=((0.375, 2), (0.625, 4), (0.75, 8)),
+        sacreg_all_layers=True,
+        jepa_warmup_frac=0.2,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
     "jepa_salt": JepaConfig(objective="salt", regularizer="sadl", lambda_jepa=0.5, lambda_sadl=0.05),
 }
 
@@ -374,6 +405,23 @@ def evaluate_model(
         result["val_ppl_int4"] = float(math.exp(min(val_int4, 20.0)))
         result["int4_ntp_delta"] = val_int4 - val_ntp
 
+        # Strict W4A4 (group-32 INT4 weights + per-token tensorwise INT4 activations!)
+        rng_w4 = np.random.default_rng(seed)
+        w4_losses: list[float] = []
+        with w4a4_quantized_model(model, weight_group_size=32, act_group_size=0):
+            for _ in range(eval_batches):
+                xw = val_ds.sample_batch(batch_size, rng_w4, device)
+                if use_amp:
+                    with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
+                        ow = model(xw, labels=xw)
+                else:
+                    ow = model(xw, labels=xw)
+                w4_losses.append(float(ow.ntp_loss.item()))
+        val_w4a4 = float(np.mean(w4_losses))
+        result["val_ntp_w4a4"] = val_w4a4
+        result["val_ppl_w4a4"] = float(math.exp(min(val_w4a4, 20.0)))
+        result["w4a4_ntp_delta"] = val_w4a4 - val_ntp
+
     if h_ctxs:
         hc = np.concatenate(h_ctxs, axis=0)
         zc = np.concatenate(z_ctxs, axis=0)
@@ -428,10 +476,12 @@ def run_bakeoff(
     out_dir: str | None = None,
     save_ckpts: bool = False,
     val_every: int = 0,
+    quant_mode: str = "none",
 ) -> list[dict[str, Any]]:
     """Run strictly IsoFLOP-matched bake-off across selected JEPA variants vs vanilla AR."""
     device = select_device(device_str)
     model_cfg = build_model_config(preset)
+    model_cfg.quant_mode = quant_mode  # type: ignore[assignment]
     selected = variants or list(BAKEOFF_VARIANTS.keys())
 
     if train_bin and val_bin:
@@ -569,6 +619,9 @@ def run_bakeoff(
             "val_ppl": eval_res["val_ppl"],
             "val_ntp_int4": eval_res.get("val_ntp_int4"),
             "int4_ntp_delta": eval_res.get("int4_ntp_delta"),
+            "val_ntp_w4a4": eval_res.get("val_ntp_w4a4"),
+            "val_ppl_w4a4": eval_res.get("val_ppl_w4a4"),
+            "w4a4_ntp_delta": eval_res.get("w4a4_ntp_delta"),
             "val_jepa_loss": eval_res["val_jepa_loss"],
             "foresight_gate_tanh": eval_res.get("foresight_gate_tanh"),
             "val_curve": val_curve,
@@ -606,21 +659,21 @@ def run_bakeoff(
 
 def _print_table(rows: list[dict[str, Any]]) -> None:
     hdr = (
-        f"{'Variant':<26} {'Steps':>5} {'FLOPx':>6} {'ValNTP':>7} {'dINT4':>7} "
-        f"{'RankMe%':>8} {'IsoScr':>7} {'Top1%':>6} {'P/T':>5} {'Alerts'}"
+        f"{'Variant':<30} {'Steps':>5} {'FLOPx':>6} {'ValNTP':>7} {'dINT4':>7} {'dW4A4':>7} "
+        f"{'RankMe%':>8} {'IsoScr':>7} {'Top1%':>6} {'Alerts'}"
     )
     print(hdr)
     print("-" * len(hdr))
     for r in rows:
         di4 = r.get("int4_ntp_delta")
         di4_s = f"{di4:+.3f}" if di4 is not None else "   — "
-        pt = r.get("pred_over_target_rank_ratio")
-        pt_s = f"{pt:5.2f}" if pt is not None else "  —  "
+        dw4 = r.get("w4a4_ntp_delta")
+        dw4_s = f"{dw4:+.3f}" if dw4 is not None else "   — "
         print(
-            f"{r['variant']:<26} {r['steps_isoflop']:>5d} {r['step_flop_overhead_vs_ar']:>5.2f}x "
-            f"{r['val_ntp_loss']:>7.3f} {di4_s:>7} "
+            f"{r['variant']:<30} {r['steps_isoflop']:>5d} {r['step_flop_overhead_vs_ar']:>5.2f}x "
+            f"{r['val_ntp_loss']:>7.3f} {di4_s:>7} {dw4_s:>7} "
             f"{100.0 * r['backbone_rankme_ratio']:>7.1f}% {r['backbone_isoscore']:>7.3f} "
-            f"{100.0 * r['backbone_top1_energy_frac']:>5.1f}% {pt_s} {len(r['alerts'])}"
+            f"{100.0 * r['backbone_top1_energy_frac']:>5.1f}% {len(r['alerts'])}"
         )
 
 
@@ -641,6 +694,7 @@ def main() -> None:
     p.add_argument("--out-dir", type=str, default=None)
     p.add_argument("--save-ckpts", action="store_true")
     p.add_argument("--val-every", type=int, default=0, help="Evaluate validation curve every N steps")
+    p.add_argument("--quant-mode", type=str, default="none", choices=["none", "ternary_a8", "ternary_a4"])
     args = p.parse_args()
 
     rows = run_bakeoff(
@@ -659,6 +713,7 @@ def main() -> None:
         out_dir=args.out_dir,
         save_ckpts=args.save_ckpts,
         val_every=args.val_every,
+        quant_mode=args.quant_mode,
     )
     _print_table(rows)
 

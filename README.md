@@ -14,7 +14,7 @@ This repo is engineered so **autonomous coding/research agents and humans** can 
 1. **Machine-readable index:** [llms.txt](llms.txt)
 2. **Agent operating rules & scientific guardrails:** [AGENTS.md](AGENTS.md)
 3. **How to run an experiment & open a PR (SETI@home protocol):** [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md)
-4. **Open work-unit queue (12 claimable experiments across Text, Soundwaves, Images & Tri-Modal):** [experiments/queue.json](experiments/queue.json)
+4. **Open work-unit queue (16 claimable experiments across Text, Soundwaves, Images & Tri-Modal):** [experiments/queue.json](experiments/queue.json)
 5. **Live verified scoreboard (including negative/falsified results!):** [LEADERBOARD.md](LEADERBOARD.md)
 6. **Living research & decision log:** [DECISIONS.md](DECISIONS.md)
 
@@ -30,11 +30,12 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 * **Edge Modality RAEs** handle local high-frequency physics/syntax cheaply (**Text-RAE:** $K=4$ lossless chunk AE + tiny residual local decoder; **Audio-RAE:** raw-waveform `WavJEPA` + `Vocos`/continuous flow; **Visual-RAE:** `RAEv2` + 1-step `MF-RAE`)—defeating *Chen's Global-Optimum Impossibility* (`2612.26987`), exact-copying loss, and audio transient erasure.
 * **Compact Semantic JEPA Core** runs at low semantic frame rates ($4\times$–$8\times$ fewer text steps & smaller KV cache, 12.5 Hz audio instead of 500 tok/s RVQ) with **distributional predictors** (`Flow-JEPA`, `MoP-JEPA`, `CALM Energy Score`), **SADL + VISReg** outlier-free geometry (tested live under INT4!), and **MM-LeJEPA** correlated-Gaussian cross-modal alignment.
 
-### First Live Findings Already in `results/`
-* **`HuggingFaceTB/SmolLM2-135M` Baseline (`BASE-001`):** Bit-exact `strict=True` parity in `JepaLlamaLM` (`134.5M` params, `FineWeb-Edu` Val PPL `15.65`, `21.97 MB/1K` BF16 KV cache). Even after **2 trillion tokens**, Layer 20 packs **98.9%** of its energy into a single narrow-cone direction (`cos = 0.9994`, `RankMe = 8.45/576`), scores chance (`50%`/`47.5%`) on Flip-Flop & ProsQA DAGs, and scores `27.5%` on Negation Contrast Consistency.
-* **Stage-1 $K=4$ `LosslessChunkAE` (`EXP-000a`):** Trained in **44.6s** on Apple Silicon MPS (`97K tok/s`, 4.1M `FineWeb-Edu` tokens) to **`99.85%` token / `99.40%` exact 4-token chunk accuracy** with **VISReg** eliminating outlier channels (`top1_energy = 1.87%`, `RankMe = 84.2%`, `IsoScore = 0.558`, `SIGReg = 0.046`)—and **INT4 quantization of the continuous latents keeps `99.84%` token / `99.37%` chunk accuracy!**
-* **30M `FineWeb-Edu` 5-Variant IsoFLOP Bake-Off (`EXP-000b`):** Confirmed live on real text that deterministic MSE (`pred/tgt = 0.09`) and unregularized SALT (`pred/tgt = 0.08`) hit silent `PRED_COLLAPSE`, while **Flow-JEPA** and **MoP-JEPA + SADL + VISReg** eliminate predictor collapse at `<1%` extra FLOPs.
-* **Stage-2 `HC-JEPA` 30M (`EXP-000c`):** First end-to-end $K=4$ chunk-rate backbone + frozen 99.85% Chunk-AE + tiny 2-layer local decoder (`3.76×` smaller KV cache, `1.81×` less INT4 bandwidth/tok, zero `DIM_COLLAPSE`/`PRED_COLLAPSE`; longer horizon scaling queued as `EXP-002`).
+### Headline Verified Findings Already in `results/`
+* **Native `1.58-Bit` Ternary `JEPA-BitNet` Beats Full 16-Bit BF16 AR (`EXP-014`, `8.2M` tok):** Training a `BitNet b1.58` ternary backbone (`{-1, 0, +1}` weights + INT8 activations, compatible with `llama.cpp TQ1_0` / `bitnet.cpp`) with our **Multi-Timescale Cross-Depth JEPA Pyramid + all-layer pre-`RMSNorm` `SACReg`** achieved **`ValNTP=5.504` (`245.7 PPL`)** — beating 1.58-bit AR (`256.2 PPL`, **`-10.5 PPL`**), 1.58-bit single-tap JEPA (`249.4 PPL`), and even full 16-bit BF16 AR (`257.9 PPL` in `EXP-013`, **`-12.2 PPL`**) while physically packing the backbone **`10.0×` smaller** (`24.0 → 2.40 MB` at 30M; `202.5 → 20.25 MB` / `35.5 MB` total w/ INT4 embeddings at 135M) with `+0.00037` NLL verified unpack parity and **0 alerts**!
+* **`SmolLM2-135M` 5/5 Sweep (`EXP-009c`, `5.12M` `FineWeb-Edu` tok, `4.40 PFLOPs`):** Our single-pass **Cross-Depth InfoNCE JEPA (`L20 → detached L30`, `K=2`) + pre-`RMSNorm` `SACReg`** (`1.0017×` FLOPs, **0 extra inference params — 100% drop-in for `llama.cpp`/`mlx-lm`!**) swept all 5 checkpoints over **both** exact vanilla `SmolLM2-135M` AR (`302.5` vs `361.4` PPL, **`-58.8 PPL` / `~1.56×` token & FLOP efficiency**) and `ar_sacreg_only` (`307.4` PPL), with `8.6×` higher `IsoScore` (`0.372` vs `0.043`), `8.9×` lower top-1 outlier energy (`1.5%` vs `13.3%`), best INT4 PPL (`303.0` vs `362.1`), and **0 alerts**.
+* **Multi-Timescale JEPA Pyramid + Strict `W4A4` (`EXP-013`, `8.2M` tok):** Stacking 3 Cross-Depth InfoNCE taps (`L3→L8 K=2`, `L5→L8 K=4`, `L6→L8 K=8`, `+0.59%` FLOPs) + all-layer pre-`RMSNorm` `SACReg` beat even our single-tap champion on all 4 checkpoints (`246.5` vs `257.9` BF16 PPL) and beat vanilla AR by **`-15.8 PPL` under strict per-token `W4A4` (4-bit weights + 4-bit activations)**.
+* **30M `12.3M`-Token Race (`EXP-001`) & Official `SmolLM2-135M` Retrofit (`EXP-009b`):** At 30M, Cross-Depth InfoNCE beat both AR (`-9.9 PPL`) and `ar_sacreg_only` (`-6.8 PPL`) while **more than doubling `Exact Copy` (`57.5%` vs `27.5%` AR / `17.5%` SACReg)**. Retrofitting shipped 2T-token `SmolLM2-135M` with 1M `FineWeb-Edu` tokens beat both official `SmolLM2-135M` and AR continued on BF16+INT4 PPL (`3.4×` L20 `RankMe`), while gentle `SACReg` cured its `99.2%` narrow cone down to `5.5%` and lifted `MQAR +15 pp`, `Entity +10 pp`, `Flip-Flop +10 pp`, and `ProsQA D8 OOD +7.5 pp`.
+* **Stage-1 $K=4$ `LosslessChunkAE` (`EXP-000a`) & Stage-2 `HC-JEPA` (`EXP-002`):** `99.85%` BF16 / `99.84%` INT4 exact token recon in 44.6s (`0 alerts`), powering `HC-JEPA` ($K=4$) with **`2.97×–3.76×` smaller KV cache**, **`1.63×–1.81×` less INT4 bandwidth**, and **`1.67×` fewer training FLOPs/tok** (honestly logged as `mixed`: `+0.16 NLL` behind full-rate AR at short `seq_len=256`).
 
 ---
 
@@ -46,7 +47,7 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 | [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md) | SETI@home distributed experiment & PR workflow for agents and humans. |
 | [LEADERBOARD.md](LEADERBOARD.md) | Auto-generated scoreboard of all verified positive, mixed, and falsified runs. |
 | [DECISIONS.md](DECISIONS.md) | Living research & decision log capturing insights and empirical findings. |
-| [experiments/queue.json](experiments/queue.json) | 12 structured, claimable work units across Text, Audio, Images & Tri-Modal. |
+| [experiments/queue.json](experiments/queue.json) | 16 structured, claimable work units across Text, Audio, Images & Tri-Modal. |
 | [experiments/validate_and_aggregate.py](experiments/validate_and_aggregate.py) | CI validator enforcing Tier-0 health + compute accounting and regenerating `LEADERBOARD.md`. |
 | [results/](results/) | Verified lightweight JSON result cards from completed experiments. |
 | [research/01-state-of-the-art.md](research/01-state-of-the-art.md) | Technical survey (2022–Dec 2026): LeJEPA/SIGReg, VISReg, $\lambda$-JEPA, SALT, SADL, LeVJEPA scaling, Chen Impossibility, Text-JEPA, adjacent latent LMs. |
@@ -57,6 +58,7 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 | [research/06-open-llm-clone-target.md](research/06-open-llm-clone-target.md) | Head-to-head open-LLM clone targets (`SmolLM2-135M`, `allenai/olmicro-275m-base`). |
 | [research/07-audio-soundwave-jepa.md](research/07-audio-soundwave-jepa.md) | Audio & Soundwave JEPA (`WavJEPA`, `GLaS-JEPA`, `DAAM-JEPA`, `JELAR`, Kyutai `CALM`/`AudioCALM`/`Vocos`). |
 | [research/08-image-gen-and-trimodal-jepa.md](research/08-image-gen-and-trimodal-jepa.md) | Image-Gen JEPA/RAE (`RAEv2`, `Scale-RAE`, `MF-RAE`, `REPA-E`, `iREPA`, W4A4/INT4) & Tri-Modal (`MM-LeJEPA`, `U-JEPA`, `M3-JEPA`). |
+| [research/09-uncharted-frontiers-and-playbooks.md](research/09-uncharted-frontiers-and-playbooks.md) | 7 uncharted Text-JEPA frontiers, `llama.cpp`/`bitnet.cpp` compatibility, Base-vs-Instruct retrofitting playbook, zero-ASR audio docking & 5 engineering traps. |
 | [evals/diagnostics.py](evals/diagnostics.py) | Runnable Tier-0 diagnostics (`RankMe`, $\alpha$-ReQ, `IsoScore`, `SIGReg`, `LiDAR`, `SADL`, Centroid Blur, `Energy Score`, `mKNN`, Procrustes $R^2$, rollout & INT4 drift). |
 | [evals/synthetic_probes.py](evals/synthetic_probes.py) | Zero-download Synthetic Truth Bench (Centroid-Blur, Flip-Flop, MQAR, Entity Tracking, ProsQA DAG, Negation Contrast, Exact Copy). |
 | [evals/benchmark_smollm2.py](evals/benchmark_smollm2.py) | Exact `SmolLM2-135M` parity evaluator. |
@@ -71,7 +73,7 @@ git clone https://github.com/alexrudloff/jepa-research.git
 cd jepa-research
 pip install -e ".[torch,dev]"  # or uv sync --extra torch --extra dev
 
-# 1. Verify all 27 unit tests & result cards
+# 1. Verify all 35 unit tests & result cards
 pytest -q
 python experiments/validate_and_aggregate.py --check
 
