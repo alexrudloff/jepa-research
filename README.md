@@ -3,7 +3,8 @@
 > **SETI@home for Open JEPA Research:** An agent-readable, distributed open research repository dedicated to radically changing training and inference efficiency requirements so smarter **Text, Soundwave/Audio, and Image** models can be trained and run on lesser, more common hardware.
 
 [![Verify Diagnostics, Models & Experiment Cards](https://github.com/alexrudloff/jepa-research/actions/workflows/verify.yml/badge.svg)](https://github.com/alexrudloff/jepa-research/actions/workflows/verify.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![Docs License: CC BY-SA 4.0](https://img.shields.io/badge/Docs-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE-DOCS)
 
 ---
 
@@ -90,3 +91,10 @@ python -m jepa_lm.train_chunk_ae --train-bin data/fineweb_edu_20m/train.bin --va
 
 # 5. Pick any open work unit from experiments/queue.json and submit a PR!
 ```
+
+---
+
+## License (Reciprocal / Share-Alike)
+
+* **Code (`jepa_lm/`, `evals/`, `experiments/`, scripts):** Licensed under the **GNU Affero General Public License v3.0 ([LICENSE](LICENSE))** — if you modify and distribute this code *or* run a modified version as a network/API service, you must release your source modifications under AGPL-3.0 too.
+* **Research Dossiers, Experiment Cards & Documentation (`research/`, `results/`, `DECISIONS.md`, `LEADERBOARD.md`):** Licensed under **Creative Commons Attribution-ShareAlike 4.0 International ([LICENSE-DOCS](LICENSE-DOCS))** — derivative works and adaptations must attribute this repository and be shared under the same ShareAlike terms.
