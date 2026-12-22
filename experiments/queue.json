@@ -236,6 +236,32 @@
       "exact_command": "python -m jepa_lm.train_triple_crown --preset smollm2_135m --variants ar_full_kv_bf16 ar_mla_sw_mtp_158b jepa_triple_crown_158b --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --batch-size 8 --seq-len 256 --lr 8e-4 --eval-batches 20 --decode-prompts 8 --decode-tokens 64 --device mps --save-ckpts --out-dir runs/exp018_triple_crown_135m_5m",
       "pass_gate": "Beat both full-KV 16-bit BF16 AR (matched lr=8e-4) and 1.58-bit AR+MTP on Val PPL, achieve >=14x smaller KV@4K, >=2.0 tok/call lossless speculative decode, and 0 alerts.",
       "falsification_criteria": "Triple-Crown 135M trails full-KV BF16 AR at matched lr=8e-4 or drops below 1.5 tok/call."
+    },
+    {
+      "id": "EXP-019",
+      "title": "Long-Horizon 50M-Token 135M Triple-Crown Showdown (seq_len=512, W=128) + 6 Real LLM Benchmarks (HellaSwag/ARC/PIQA/WinoGrande/LAMBADA)",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_24gb",
+      "estimated_runtime": "3 hours",
+      "hypothesis": "Scaling EXP-018 10x to 50M fresh FineWeb-Edu tokens (seq_len=512, 45.7 PFLOPs) tests whether our 10.4x smaller 1.58-bit + 13.8x smaller KV + 2.17x lossless decode Triple-Crown JEPA holds parity with 16-bit BF16 AR, crushes W4A4 quantized AR, and matches/exceeds AR across 6 standard LLM benchmarks & Synthetic Truth Bench.",
+      "exact_command": "python -m jepa_lm.train_triple_crown --preset smollm2_135m --variants ar_full_kv_bf16 jepa_triple_crown_158b --train-bin data/fineweb_edu_100m/train.bin --val-bin data/fineweb_edu_100m/val.bin --steps 12208 --val-every 2000 --save-every 3000 --resume --sliding-window 128 --batch-size 8 --seq-len 512 --lr 8e-4 --eval-batches 20 --decode-prompts 8 --decode-tokens 64 --device mps --save-ckpts --out-dir runs/exp019_triple_crown_135m_50m",
+      "pass_gate": "Triple-Crown 135M stays within <=0.12 NLL of 16-bit BF16 AR while crushing W4A4 AR, maintains >=2.0x lossless decode speedup with 0 Tier-0 alerts, and stays competitive on HellaSwag/ARC/PIQA/WinoGrande/LAMBADA + Synthetic Bench.",
+      "falsification_criteria": "1.58-bit + 13.8x compressed KV diverges or trails 16-bit BF16 AR by >0.35 NLL or drops >5pp on downstream avg."
+    },
+    {
+      "id": "EXP-020",
+      "title": "Pretrained Open-Weight Triple-Crown Retrofit: SVD TransMLA + 1.58-Bit QAT + Pyramid JEPA + JEPA-MTP on Official 2T-Token SmolLM2-135M",
+      "modality": "text",
+      "status": "open",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_24gb",
+      "estimated_runtime": "45-60 min",
+      "hypothesis": "Retrofitting official 2T-token HuggingFaceTB/SmolLM2-135M via exact SVD TransMLA (d_kv=96) + 3:1 Sliding-Window (W=128) + 1.58-bit BitNet QAT + 3-step JEPA-MTP recovers strong downstream intelligence (HellaSwag/ARC/PIQA/WinoGrande/LAMBADA) in only 10M FineWeb-Edu tokens (0.0005% of pretraining!), with Pyramid JEPA + gentle SACReg beating vanilla AR recovery and curing shipped SmolLM2's 99% narrow-cone outlier axis.",
+      "exact_command": "python -m jepa_lm.retrofit --train-bin data/fineweb_edu_100m/train.bin --val-bin data/fineweb_edu_100m/val.bin --out-dir runs/exp020_retrofit_smollm2_135m --quant-mode ternary_a8 --kv-latent-dim 96 --sliding-window 128 --mtp-steps 3 --steps 2500 --val-every 500 --batch-size 8 --seq-len 512 --lr 3e-4 --device mps",
+      "pass_gate": "Pyramid JEPA recovery beats AR recovery on Val PPL, W1.58A4, and 6-task downstream avg while delivering 10.4x smaller backbone, 13.8x smaller KV@4K, >=2.0x lossless decode, and cured L20 geometry.",
+      "falsification_criteria": "1.58-bit QAT + SVD TransMLA fails to recover below 35 PPL or Pyramid JEPA trails AR recovery."
     }
   ]
 }

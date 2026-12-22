@@ -40,7 +40,7 @@ from jepa_lm.train_bakeoff import BAKEOFF_VARIANTS, select_device
 
 def build_triple_crown_specs(
     preset: str = "smollm2_30m",
-    kv_latent_dim: int = 64,
+    kv_latent_dim: int = 0,
     sliding_window: int = 64,
     global_layer_every: int = 4,
     mtp_steps: int = 3,
@@ -48,15 +48,16 @@ def build_triple_crown_specs(
 ) -> dict[str, tuple[ModelConfig, JepaConfig]]:
     if preset == "tiny":
         base = ModelConfig.tiny_debug(vocab_size=512)
-        kv_latent_dim = min(kv_latent_dim, 32)
+        kv_latent_dim = kv_latent_dim if kv_latent_dim > 0 else 32
         sliding_window = min(sliding_window, 32)
         global_layer_every = 2
         mtp_train_stride = 4
     elif preset == "smollm2_135m":
         base = ModelConfig.smollm2_135m()
-        kv_latent_dim = 96 if kv_latent_dim == 64 else kv_latent_dim
+        kv_latent_dim = kv_latent_dim if kv_latent_dim > 0 else 96
     else:
         base = ModelConfig.smollm2_30m()
+        kv_latent_dim = kv_latent_dim if kv_latent_dim > 0 else 64
 
     ar_jepa = BAKEOFF_VARIANTS["ar_baseline"]
     pyr_jepa = BAKEOFF_VARIANTS["jepa_pyramid_2_4_8_allsacreg"]
@@ -270,6 +271,12 @@ def run_triple_crown(
     val_bin: str | None = None,
     baseline_steps: int = 4000,
     val_every: int = 1000,
+    save_every: int = 0,
+    resume: bool = False,
+    kv_latent_dim: int = 0,
+    sliding_window: int = 64,
+    global_layer_every: int = 4,
+    mtp_steps: int = 3,
     batch_size: int = 8,
     seq_len: int = 256,
     lr: float = 1.2e-3,
@@ -282,7 +289,13 @@ def run_triple_crown(
     out_dir: str | None = None,
 ) -> list[dict[str, Any]]:
     device = select_device(device_str)
-    specs = build_triple_crown_specs(preset=preset)
+    specs = build_triple_crown_specs(
+        preset=preset,
+        kv_latent_dim=kv_latent_dim,
+        sliding_window=sliding_window,
+        global_layer_every=global_layer_every,
+        mtp_steps=mtp_steps,
+    )
     chosen = variants or [
         "ar_full_kv_bf16",
         "ar_mla_sw_158b",
@@ -309,8 +322,16 @@ def run_triple_crown(
     out_path = Path(out_dir) if out_dir else None
     if out_path:
         out_path.mkdir(parents=True, exist_ok=True)
+        summary_file = out_path / "triple_crown_summary.json"
+        if resume and summary_file.exists():
+            prev = json.loads(summary_file.read_text())
+            rows = list(prev.get("results", []))
+    done_variants = {r["variant"] for r in rows}
 
     for name in chosen:
+        if resume and name in done_variants:
+            print(f"[{name}] already completed in summary — skipping (resume=True)", flush=True)
+            continue
         mcfg, jcfg = specs[name]
         torch.manual_seed(seed)
         model = JepaLlamaLM(mcfg, jcfg).to(device)
@@ -335,12 +356,26 @@ def run_triple_crown(
         sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda=_lr_mult)
         use_amp = device.type in ("cuda", "mps")
         rng = np.random.default_rng(seed)
+        start_step = 0
+        elapsed_prev = 0.0
+        val_curve: list[dict[str, float]] = []
+
+        resume_ckpt = (out_path / "checkpoints" / f"{name}_resume.pt") if out_path else None
+        if resume and resume_ckpt is not None and resume_ckpt.exists():
+            rc = torch.load(resume_ckpt, map_location="cpu", weights_only=False)
+            model.load_state_dict(rc["state_dict"], strict=True)
+            opt.load_state_dict(rc["optimizer"])
+            sched.load_state_dict(rc["scheduler"])
+            rng.bit_generator.state = rc["rng_state"]
+            start_step = int(rc["next_step"])
+            elapsed_prev = float(rc.get("elapsed_sec", 0.0))
+            val_curve = list(rc.get("val_curve", []))
+            print(f"[{name}] resumed from step {start_step}/{v_steps} (prev {elapsed_prev:.1f}s)", flush=True)
 
         t0 = time.perf_counter()
         model.train()
-        log_every = max(1, v_steps // 4)
-        val_curve: list[dict[str, float]] = []
-        for step_idx in range(v_steps):
+        log_every = max(1, min(1000, v_steps // 4))
+        for step_idx in range(start_step, v_steps):
             x = train_ds.sample_batch(batch_size, rng, device)
             opt.zero_grad(set_to_none=True)
             j_scale = 1.0
@@ -369,20 +404,43 @@ def run_triple_crown(
                     "val_ppl": ev["val_ppl"],
                 })
                 print(
-                    f"  -> [{name}] val@{step_idx + 1}: val_ntp={ev['val_ntp_loss']:.4f} (PPL={ev['val_ppl']:.2f})",
+                    f"  -> [{name}] val@{step_idx + 1} ({(step_idx + 1) * batch_size * seq_len / 1e6:.2f}M tok): "
+                    f"val_ntp={ev['val_ntp_loss']:.4f} (PPL={ev['val_ppl']:.2f})",
                     flush=True,
                 )
 
+            if save_every > 0 and resume_ckpt is not None and (step_idx + 1) % save_every == 0 and (step_idx + 1) < v_steps:
+                resume_ckpt.parent.mkdir(parents=True, exist_ok=True)
+                tmp_rc = resume_ckpt.with_suffix(".pt.tmp")
+                torch.save(
+                    {
+                        "variant": name,
+                        "model_cfg": asdict(mcfg),
+                        "jepa_cfg": asdict(jcfg),
+                        "state_dict": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
+                        "optimizer": opt.state_dict(),
+                        "scheduler": sched.state_dict(),
+                        "rng_state": rng.bit_generator.state,
+                        "next_step": step_idx + 1,
+                        "elapsed_sec": elapsed_prev + (time.perf_counter() - t0),
+                        "val_curve": val_curve,
+                    },
+                    tmp_rc,
+                )
+                tmp_rc.replace(resume_ckpt)
+                print(f"  -> [{name}] saved resumable checkpoint @ step {step_idx + 1}", flush=True)
+
             if (step_idx + 1) % log_every == 0 or step_idx + 1 == v_steps:
                 dt = time.perf_counter() - t0
-                tps = ((step_idx + 1) * batch_size * seq_len) / max(dt, 1e-6)
+                steps_done_now = (step_idx + 1) - start_step
+                tps = (steps_done_now * batch_size * seq_len) / max(dt, 1e-6)
                 print(
                     f"[{name}] step {step_idx + 1}/{v_steps} ntp={out.ntp_loss.item():.3f} "
                     f"jepa={out.jepa_loss.item():.3f} reg={out.reg_loss.item():.3f} ({tps:,.0f} tok/s)",
                     flush=True,
                 )
 
-        elapsed = time.perf_counter() - t0
+        elapsed = elapsed_prev + (time.perf_counter() - t0)
         ev_final = evaluate_variant(model, val_ds, batch_size, eval_batches, device, run_w4a4=True)
         dec_stats = benchmark_decode_speed(
             model,
@@ -392,6 +450,21 @@ def run_triple_crown(
             prompt_len=min(64, seq_len // 2),
             gen_tokens=decode_tokens,
         )
+
+        if save_ckpts and out_path:
+            ckpt_dir = out_path / "checkpoints"
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            torch.save(
+                {
+                    "variant": name,
+                    "model_cfg": asdict(mcfg),
+                    "jepa_cfg": asdict(jcfg),
+                    "state_dict": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
+                },
+                ckpt_dir / f"{name}.pt",
+            )
+            if resume_ckpt is not None and resume_ckpt.exists():
+                resume_ckpt.unlink(missing_ok=True)
 
         pack_stats: dict[str, float] = {}
         if mcfg.quant_mode != "none":
@@ -431,18 +504,8 @@ def run_triple_crown(
             flush=True,
         )
 
-        if save_ckpts and out_path:
-            ckpt_dir = out_path / "checkpoints"
-            ckpt_dir.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {
-                    "variant": name,
-                    "model_cfg": asdict(mcfg),
-                    "jepa_cfg": asdict(jcfg),
-                    "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
-                },
-                ckpt_dir / f"{name}.pt",
-            )
+        if out_path:
+            (out_path / "triple_crown_summary.json").write_text(json.dumps({"results": rows}, indent=2))
 
         del model, opt, sched
         if device.type == "mps":
@@ -462,6 +525,12 @@ def main() -> None:
     p.add_argument("--val-bin", type=str, default=None)
     p.add_argument("--steps", type=int, default=4000)
     p.add_argument("--val-every", type=int, default=1000)
+    p.add_argument("--save-every", type=int, default=0)
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--kv-latent-dim", type=int, default=0)
+    p.add_argument("--sliding-window", type=int, default=64)
+    p.add_argument("--global-layer-every", type=int, default=4)
+    p.add_argument("--mtp-steps", type=int, default=3)
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--seq-len", type=int, default=256)
     p.add_argument("--lr", type=float, default=1.2e-3)
@@ -481,6 +550,12 @@ def main() -> None:
         val_bin=args.val_bin,
         baseline_steps=args.steps,
         val_every=args.val_every,
+        save_every=args.save_every,
+        resume=args.resume,
+        kv_latent_dim=args.kv_latent_dim,
+        sliding_window=args.sliding_window,
+        global_layer_every=args.global_layer_every,
+        mtp_steps=args.mtp_steps,
         batch_size=args.batch_size,
         seq_len=args.seq_len,
         lr=args.lr,

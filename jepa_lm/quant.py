@@ -168,7 +168,7 @@ def pack_ternary_trits(w: torch.Tensor) -> tuple[torch.Tensor, float, tuple[int,
     Matches llama.cpp TQ1_0 packing density (`3^5 = 243 <= 255`). Returns `(packed_uint8, scale, shape)`
     and unpacks bit-for-bit identically to `ste_ternary_weights(w)`.
     """
-    wf = w.detach().float().cpu()
+    wf = w.detach().cpu().clone().float()
     scale = float(wf.abs().mean().clamp_min(1e-6).item())
     trits = torch.clamp(torch.round(wf / scale), -1.0, 1.0).to(torch.int16).reshape(-1)
     u = trits + 1  # {-1, 0, +1} -> {0, 1, 2}
@@ -241,7 +241,9 @@ def export_bitnet_158_inference_bundle(
         if param.data_ptr() in seen_data_ptrs:
             continue  # tied lm_head / embed_tokens
         seen_data_ptrs.add(param.data_ptr())
-        t_bf16 = param.detach().to(device="cpu", dtype=torch.bfloat16)
+        # Never fuse device="cpu" and dtype=bfloat16 in one .to() call on MPS:
+        # PyTorch 2.6.0 MPS mutates 1-D source parameters in-place under fused casts.
+        t_bf16 = param.detach().cpu().clone().to(dtype=torch.bfloat16)
         other_tensors[name] = t_bf16
         nbytes = t_bf16.numel() * 2
         if "embed" in name or "lm_head" in name:

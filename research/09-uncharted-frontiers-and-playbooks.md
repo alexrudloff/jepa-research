@@ -58,7 +58,7 @@ You do **not** need a model's original 2T–15T pretraining dataset to retrofit 
 
 ---
 
-## 5. Six Verified Engineering Traps Never to Repeat
+## 5. Seven Verified Engineering Traps Never to Repeat
 
 1. **Never compute Flow Matching against unit-sphere `||x1||_2 = 1` with `x0 ~ N(0, I)`:** In dimension $D=384$, $\text{Var}(x_1) = 1/384$ vs $\text{Var}(x_0) = 1.0$ (`384×` SNR collapse; Flow denoises 99.7% noise). Always scale `x1 = F.normalize(z, dim=-1) * sqrt(D)`.
 2. **Never apply `SACReg` *after* `RMSNorm`:** Fighting `RMSNorm`'s unit-RMS sphere forces a single channel to explode (`std = 5.1`, `Top-1% = 98.2%`). Always tap **pre-`RMSNorm`** hidden states.
@@ -66,3 +66,4 @@ You do **not** need a model's original 2T–15T pretraining dataset to retrofit 
 4. **Never pass `non_blocking=True` on temporary unpinned NumPy arrays to Apple Silicon MPS:** Python GC can free the buffer before Metal DMA finishes, silently zero-filling batches after `torch.mps.empty_cache()`. Always copy synchronously (`torch.from_numpy(batch).to(device)`), and compute 49K-vocab `F.cross_entropy` in FP32.
 5. **Don't waste FLOPs on additive mid-layer residual foresight skips:** Zero-init gates (`foresight_gate_tanh`) stayed closed (`|gate| < 0.008`) across 5 independent runs (Flow, MoP, pure-future VSA, Cross-Depth). Keep mid-layer JEPA heads purely as training-time representation shapers and discard them at inference.
 6. **Never reload unpacked `1.58-bit` ternary weights back into a training `BitLinear` module:** An already-quantized sparse ternary tensor $W_q \in \{-s, 0, +s\}$ with nonzero fraction $p \approx 0.65$ has `abs().mean() = p * s`, so passing it through `ste_ternary_weights()` a second time shrinks every layer's activations by $p$ (causing catastrophic logit collapse across depth!). Always unpack packed `1.58-bit` trits into plain `nn.Linear` inference weights with per-token INT8/INT4 activation hooks (see `load_bitnet_158_into_standard_model()` in `jepa_lm/quant.py`).
+7. **Never fuse `device="cpu"` and `dtype=torch.bfloat16` in a single `.to()` call on PyTorch 2.6.0 MPS tensors:** Calling `param.detach().to(device="cpu", dtype=torch.bfloat16)` on a 1-D MPS parameter (such as `RMSNorm.weight`) **mutates the source MPS parameter storage in-place**, silently corrupting every norm vector if you subsequently save or evaluate the model (caught post-`EXP-019`, where 94/94 1-D `RMSNorm` gains shifted by up to `0.39` right before `torch.save`!). Always copy to CPU first, clone, and cast on CPU: `param.detach().cpu().clone().to(dtype=torch.bfloat16)`, and always save training checkpoints *before* calling any export utility.

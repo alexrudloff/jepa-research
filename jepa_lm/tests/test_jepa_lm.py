@@ -287,6 +287,39 @@ def test_mla_sliding_window_and_lossless_jepa_mtp_speculative_decode():
         assert std_stats["generated_tokens"] == 18.0
 
 
+def test_svd_transmla_retrofit_preserves_weights_and_runs_backward():
+    from jepa_lm.retrofit import svd_transmla_load_pretrained
+
+    torch.manual_seed(19)
+    ref_cfg = ModelConfig.tiny_debug(vocab_size=64)
+    ref = JepaLlamaLM(ref_cfg, JepaConfig(objective="none", regularizer="none")).eval()
+
+    tc_cfg = ModelConfig.tiny_debug(vocab_size=64)
+    tc_cfg.quant_mode = "ternary_a8"
+    tc_cfg.kv_latent_dim = 32
+    tc_cfg.sliding_window = 16
+    tc_cfg.global_layer_every = 2
+    tc_cfg.mtp_steps = 2
+    jcfg = JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        proj_dim_mult=0.5,
+        pyramid_taps=((0.25, 2), (0.5, 4), (0.75, 8)),
+        sacreg_all_layers=True,
+        lambda_jepa=0.02,
+        lambda_reg=0.005,
+    )
+    target = JepaLlamaLM(tc_cfg, jcfg)
+    calib = torch.randint(0, 64, (2, 32))
+    stats = svd_transmla_load_pretrained(target, ref, calib_input_ids=calib)
+    assert stats["svd_mean_energy_retained"] > 0.3
+    assert torch.allclose(target.embed_tokens.weight, ref.embed_tokens.weight)
+    out = target(calib, labels=calib)
+    assert torch.isfinite(out.loss)
+    out.loss.backward()
+
+
 def test_isoflop_smoke_bakeoff_all_variants():
     rows = run_bakeoff(
         preset="tiny",
@@ -303,3 +336,27 @@ def test_isoflop_smoke_bakeoff_all_variants():
         assert r["val_ntp_loss"] > 0.0
         assert 0.0 < r["backbone_rankme_ratio"] <= 1.0
         assert r["step_flop_overhead_vs_ar"] < 1.35, f"Unexpectedly high step overhead: {r}"
+
+
+def test_export_bitnet_158_does_not_mutate_parameters():
+    """Guard against PyTorch 2.6.0 MPS fused .to(device='cpu', dtype=bfloat16) in-place norm corruption."""
+    from jepa_lm.quant import export_bitnet_158_inference_bundle
+
+    mcfg = ModelConfig.tiny_debug(vocab_size=64)
+    mcfg.quant_mode = "ternary_a8"
+    mcfg.kv_latent_dim = 32
+    mcfg.mtp_steps = 2
+    model = JepaLlamaLM(mcfg, JepaConfig(objective="none", regularizer="none"))
+    if torch.backends.mps.is_available():
+        model = model.to("mps")
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            if p.ndim == 1:
+                p.uniform_(0.5, 2.5)
+    before = {k: v.detach().cpu().clone() for k, v in model.named_parameters()}
+    bundle, stats = export_bitnet_158_inference_bundle(model)
+    assert stats["num_packed_bitlinear_layers"] > 0
+    assert len(bundle["other_bf16"]) > 0
+    for k, p in model.named_parameters():
+        after_cpu = p.detach().cpu()
+        assert torch.equal(before[k], after_cpu), f"Parameter {k} mutated in-place during export!"
