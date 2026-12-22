@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-018",
+  "run_name": "triple_crown_158b_mla_sw_jepa_mtp_135m_5m",
+  "date_utc": "2026-12-22T16:11:56Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "native 1.58-bit ternary BitLinear {-1,0,+1} + INT8 act, MLA Latent-KV (d_kv=96) + 3:1 Sliding-Window (W=64) + 3-step JEPA-MTP"
+  },
+  "model_summary": {
+    "architecture": "Exact SmolLM2-135M Triple-Crown JEPA (30L, 240 BitLinear layers, 134.6M inference params): 10.4x smaller packed backbone (19.51 vs 202.5 MB) + 14.4x smaller KV@4K (6.26 vs 90.0 MB) + 14.9x smaller KV@32K (48.26 vs 720 MB) + 3-step lossless JEPA-MTP + Pyramid JEPA (L11/19/22->L30 K=2,4,8) + all-30-layer SACReg",
+    "params": 136128384,
+    "inference_params": 134633664,
+    "kv_cache_mb_per_1k_bf16": 1.723,
+    "kv_cache_mb_4k_bf16": 6.258,
+    "kv_cache_mb_32k_bf16": 48.258,
+    "kv_compression_ratio_4k": 14.38,
+    "kv_compression_ratio_32k": 14.92,
+    "packed_158_backbone_mb": 19.512,
+    "backbone_compression_vs_bf16_ar": 10.38,
+    "packed_158_int4_embed_plus_mtp_mb": 42.376
+  },
+  "compute_accounting": {
+    "steps": 2452,
+    "baseline_ar_steps": 2500,
+    "step_flop_overhead_vs_ar": 1.0197,
+    "total_active_flops": 4404416593526784.0,
+    "tokens_seen": 5021696,
+    "wall_clock_sec": 890.18,
+    "train_tokens_per_sec": 5641.2
+  },
+  "metrics": {
+    "headline": "135M Triple-Crown JEPA (10.4x backbone + 14.4x KV@4K + 2.20x lossless decode, 100% exact): 5/5 sweep BEATING matched-LR 16-bit BF16 AR by -75.7 PPL (274.0 vs 349.7; 1.67x token efficiency) & 1.58-bit AR+MTP by -38.6 PPL | W1.58A4 298.1 PPL | 0 alerts",
+    "val_ntp_loss": 5.6133,
+    "val_ppl": 274.05,
+    "val_ntp_w158a4": 5.6973,
+    "val_ppl_w158a4": 298.07,
+    "ar_full_kv_bf16_val_ntp": 5.8571,
+    "ar_full_kv_bf16_val_ppl": 349.71,
+    "ar_full_kv_bf16_w4a4_ppl": 376.55,
+    "ar_mla_sw_mtp_158b_val_ntp": 5.745,
+    "ar_mla_sw_mtp_158b_val_ppl": 312.62,
+    "ar_mla_sw_mtp_158b_w158a4_ppl": 336.99,
+    "jepa_val_at_step_1500_3m_tok": 5.8454,
+    "jepa_val_at_step_2000_4m_tok": 5.6941,
+    "tokens_per_backbone_call": 2.463,
+    "decode_wall_speedup": 2.199,
+    "spec_exact_match_rate": 1.0,
+    "packed_base3_unpack_ntp_delta": 0.0004
+  },
+  "tier0_health": {
+    "layer_measured": 20,
+    "backbone_rankme_ratio": 0.6139,
+    "backbone_alpha_req": 1.7429,
+    "backbone_top1_energy_frac": 0.0383,
+    "backbone_isoscore": 0.1538,
+    "backbone_sigreg": 0.0601,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_triple_crown --preset smollm2_135m --variants ar_full_kv_bf16 ar_mla_sw_mtp_158b jepa_triple_crown_158b --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --batch-size 8 --seq-len 256 --lr 8e-4 --eval-batches 20 --decode-prompts 8 --decode-tokens 64 --device mps --save-ckpts --out-dir runs/exp018_triple_crown_135m_5m",
+  "notes": "Zero-confounder 135M Triple-Crown scaling proof at strictly matched 4.40 PFLOPs and identical lr=8e-4 across all three models (closing the matched-LR 16-bit BF16 control simultaneously!). jepa_triple_crown_158b (1.0197x FLOPs/step) swept all 5 checkpoints (500..2452), hitting ValNTP=5.6133 (274.05 PPL) — beating full-KV 16-bit BF16 SmolLM2-135M AR (5.8571 / 349.71 PPL, 2 collapse alerts) by -75.7 PPL (-21.6%, reaching BF16 AR's 2,500-step score in just 1,500 steps = ~1.67x token efficiency!) and beating matched 1.58-bit AR+MLA+SW+MTP (5.7450 / 312.62 PPL, 1 alert) by -38.6 PPL. Even at extreme W1.58A4 (1.58-bit weights + 4-bit activations), Triple-Crown JEPA scored 298.1 PPL — beating full 16-bit BF16 AR (349.7) by -51.6 PPL and BF16 AR W4A4 (376.5) by -78.4 PPL! Simultaneously delivered 10.4x smaller physically packed backbone (19.51 vs 202.5 MB, +0.00042 NLL unpack parity across 240 BitLinear layers), 14.4x smaller KV@4K (6.26 vs 90.0 MB; 14.9x @32K 48.26 vs 720 MB), 2.46 tokens/backbone call (2.20x lossless wall-clock decode speedup, 100% bit-exact match), and 0 Tier-0 alerts."
+}

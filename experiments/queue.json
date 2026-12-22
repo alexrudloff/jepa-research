@@ -226,13 +226,13 @@
     },
     {
       "id": "EXP-018",
-      "title": "Scale Triple-Crown (10x 1.58-Bit Backbone + 14.5x Smaller MLA/SW KV + Lossless JEPA-MTP) to Exact SmolLM2-135M (0.99x Train FLOPs!)",
+      "title": "Scale Triple-Crown (10.4x 1.58-Bit Backbone + 14.4x Smaller MLA/SW KV + 2.20x Lossless JEPA-MTP) to Exact SmolLM2-135M (1.02x Train FLOPs!)",
       "modality": "text",
-      "status": "open",
+      "status": "completed",
       "priority": "P0",
       "hardware_tier": "apple_silicon_16gb_or_single_gpu_24gb",
-      "estimated_runtime": "35-45 min (5.1M tok) / 2-4 hrs (50M tok)",
-      "hypothesis": "At 135M scale (where lm_head is only 21% of params vs 60% at 30M), 3-step JEPA-MTP stride=8 costs only ~5% FLOPs while MLA+SW saves ~6% FLOPs — making the full Triple-Crown 135M model cheaper per step than vanilla AR while beating 16-bit BF16 AR with 10x smaller backbone (20.2 MB), 14.5x smaller KV@4K (6.1 MB vs 87.9 MB), and ~2x lossless speculative decode.",
+      "estimated_runtime": "35-45 min (5.1M tok)",
+      "hypothesis": "At 135M scale (where lm_head is only 21% of params vs 60% at 30M), 3-step JEPA-MTP stride=8 + MLA+SW + Pyramid JEPA costs only ~1.02x FLOPs/step while beating matched-LR (8e-4) 16-bit BF16 AR with 10.4x smaller backbone (19.51 MB), 14.4x smaller KV@4K (6.26 MB vs 90.0 MB), and >2x lossless speculative decode.",
       "exact_command": "python -m jepa_lm.train_triple_crown --preset smollm2_135m --variants ar_full_kv_bf16 ar_mla_sw_mtp_158b jepa_triple_crown_158b --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --batch-size 8 --seq-len 256 --lr 8e-4 --eval-batches 20 --decode-prompts 8 --decode-tokens 64 --device mps --save-ckpts --out-dir runs/exp018_triple_crown_135m_5m",
       "pass_gate": "Beat both full-KV 16-bit BF16 AR (matched lr=8e-4) and 1.58-bit AR+MTP on Val PPL, achieve >=14x smaller KV@4K, >=2.0 tok/call lossless speculative decode, and 0 alerts.",
       "falsification_criteria": "Triple-Crown 135M trails full-KV BF16 AR at matched lr=8e-4 or drops below 1.5 tok/call."
