@@ -20,6 +20,7 @@
 | `EXP-009c` | `smollm2_135m_from_scratch_crossdepth_infonce_k2_5m` | text | 135.0M | 5.1M | 5.712 / 302.53 | 135M 5/5 sweep: -58.8 PPL vs SmolLM2-135M AR (302.5 vs 361.4) & beats SACReg (307.4) · ~1.56x token/FLOP efficiency | 21.97 | 82.9% | 0.3715 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
 | `EXP-013` | `pyramid_jepa_2_4_8_allsacreg_w4a4_30m_8m` | text | 32.1M | 8.1M | 5.507 / 246.46 | Beats AR (-11.5 BF16 PPL, -15.8 strict W4A4 PPL) & beats single-tap JEPA on 4/4 checkpoints · 0 alerts | 3.91 | 76.3% | 0.2405 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
 | `EXP-014` | `bitnet_158b_pyramid_jepa_30m_8m` | text | 32.1M | 8.1M | 5.504 / 245.68 | Native 1.58-bit Ternary Pyramid JEPA (10x smaller backbone!) beats 1.58-bit AR (-10.5 PPL), 1.58-bit single-tap JEPA (-3.8 PPL) & BF16 AR (-12.2 PPL) · +0.0004 packed unpack parity · 0 alerts | 3.91 | 72.3% | 0.2003 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-015` | `bitnet_158b_pyramid_jepa_135m_5m` | text | 136.0M | 5.1M | 5.595 / 269.17 | 135M 1.58-bit Pyramid JEPA (10x smaller backbone!) 5/5 sweep: -49.4 PPL vs 1.58-bit AR (269.2 vs 318.6), -18.7 PPL vs single-tap JEPA, -92.2 PPL vs EXP-009c BF16 AR (361.4) · W1.58A4 289.1 PPL · 0 alerts | 21.97 | 69.6% | 0.2060 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
 
 ## 2. Open Distributed Work Queue (`experiments/queue.json`)
 
@@ -41,5 +42,6 @@ Agents and human contributors: pick any `open` unit below, follow [CONTRIBUTING_
 | `EXP-012` | P2 | trimodal | `single_gpu_24gb_or_apple_silicon_32gb` | 2-4 hours | `open` | Tri-Modal Platonic Alignment Bridge (Text + Soundwaves + Images) with MM-LeJEPA Correlated Gaussian |
 | `EXP-013` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-20 min | `completed` | Multi-Timescale Cross-Depth JEPA Pyramid (K=2,4,8) + All-Layer Pre-RMSNorm SACReg + Strict W4A4 Audit |
 | `EXP-014` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-20 min | `completed` | Native 1.58-Bit Ternary BitNet b1.58 Text-JEPA (30M, 8.2M FineWeb-Edu Tokens, Packed 5-Trits/Byte) |
-| `EXP-015` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 30-60 min | `open` | Native 1.58-Bit Ternary JEPA-BitNet at Exact SmolLM2-135M Scale (256.6 MB BF16 -> 35.5 MB Packed) + W1.58A4 |
+| `EXP-015` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 30-40 min | `completed` | Native 1.58-Bit Ternary JEPA-BitNet at Exact SmolLM2-135M Scale (256.6 MB BF16 -> 35.5 MB Packed) + W1.58A4 |
 | `EXP-016` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 30-60 min | `open` | Dynamic Entropy-Gated Chunk-JEPA & Multi-Token Speculative JEPA Drafting |
+| `EXP-017` | P0 | text | `apple_silicon_16gb_or_single_gpu_24gb` | 10 min (control) / 2-8 hrs (50M-200M tok) | `open` | Matched-LR (8e-4) BF16 Control, Native W1.58A4 QAT & 50M-1B Token Scaling of 135M JEPA-BitNet |

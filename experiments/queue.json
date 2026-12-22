@@ -189,12 +189,12 @@
       "id": "EXP-015",
       "title": "Native 1.58-Bit Ternary JEPA-BitNet at Exact SmolLM2-135M Scale (256.6 MB BF16 -> 35.5 MB Packed) + W1.58A4",
       "modality": "text",
-      "status": "open",
+      "status": "completed",
       "priority": "P0",
       "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
-      "estimated_runtime": "30-60 min",
+      "estimated_runtime": "30-40 min",
       "hypothesis": "Scaling our EXP-014 1.58-bit Ternary Pyramid JEPA winner to the exact 30-layer 134.5M SmolLM2-135M architecture beats both 1.58-bit AR and full-precision 16-bit BF16 SmolLM2-135M AR at matched tokens/FLOPs while shrinking backbone memory 10.0x (202.5 -> 20.25 MB) and total file size 7.23x (256.6 -> 35.5 MB with INT4 embeddings), and survives extreme W1.58A4 (4-bit activations).",
-      "exact_command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --quant-mode ternary_a8 --variants ar_baseline jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --micro-batch 4 --grad-accum 2 --seq-len 256 --lr 8e-4 --out-dir runs/exp015_bitnet_158b_135m",
+      "exact_command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --quant-mode ternary_a8 --variants ar_baseline jepa_crossdepth_infonce_k2 jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --micro-batch 8 --grad-accum 1 --seq-len 256 --lr 8e-4 --eval-batches 20 --device mps --save-ckpts --out-dir runs/exp015_bitnet_158b_135m_5m",
       "pass_gate": "Beat both 1.58-bit AR and EXP-009c BF16 AR (5.890 / 361.4 PPL) at 5.12M tokens with 10.0x packed backbone compression, <0.005 unpack delta, and 0 alerts.",
       "falsification_criteria": "30-layer ternary STE gradients collapse or trail BF16 AR by >0.10 NLL."
     },
@@ -210,6 +210,19 @@
       "exact_command": "Implement entropy-gated boundary router or speculative draft verifier on top of jepa_lm/hc_jepa.py and race against ar_baseline at 2.44 PFLOPs (FineWeb-Edu 30M).",
       "pass_gate": "Match or beat full-rate ar_baseline val_ntp_loss (<=0.02 NLL gap) with >=2.5x smaller KV cache or >=2.0x exact-match speculative decode speedup.",
       "falsification_criteria": "Dynamic boundary routing or speculative drafting fails to close the gap to <=0.05 NLL or achieves <1.3x wall-clock speedup."
+    },
+    {
+      "id": "EXP-017",
+      "title": "Matched-LR (8e-4) BF16 Control, Native W1.58A4 QAT & 50M-1B Token Scaling of 135M JEPA-BitNet",
+      "modality": "text",
+      "status": "open",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_24gb",
+      "estimated_runtime": "10 min (control) / 2-8 hrs (50M-200M tok)",
+      "hypothesis": "135M 1.58-bit Ternary Pyramid JEPA (EXP-015: 269.2 PPL) beats even a matched-LR (lr=8e-4) 16-bit BF16 AR baseline, trains stably under native W1.58A4 (--quant-mode ternary_a4), and maintains its >1.4x token/FLOP advantage through 50M-1B FineWeb-Edu tokens & LightEval benchmarks.",
+      "exact_command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --quant-mode none --variants ar_baseline --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --micro-batch 8 --grad-accum 1 --seq-len 256 --lr 8e-4 --eval-batches 20 --device mps --out-dir runs/exp017_bf16_lr8e4_control",
+      "pass_gate": "Confirm 1.58-bit Pyramid JEPA beats LR-tuned BF16 AR at 5.12M tokens and holds its lead at 50M+ tokens with 0 alerts.",
+      "falsification_criteria": "LR-tuned BF16 AR beats 1.58-bit Pyramid JEPA by >0.05 NLL or JEPA advantage shrinks to zero by 100M tokens."
     }
   ]
 }

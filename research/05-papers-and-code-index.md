@@ -30,6 +30,7 @@
 | **Slow SVReg (Content–Geometry Tradeoff)** | Ren, Wang, LeCun et al. (Nov 2026) | `2611.35007` | Balances smooth metric geometry vs. preserving slowly-changing object pose. |
 | **Scaling Laws for LeVJEPA** | Liu, Balestriero, Sous et al. (Dec 2026) | `2612.06223` | 5.5M–1.01B video scaling laws: **$T^\star \propto N^{\star\,0.489}$** (inverse of Chinchilla!). |
 | **Why JEPA & LeJEPA Fail at Every Global Optimum** | Tianhao Chen (Dec 2026) | `2612.26987` | **Lean 4 verified impossibility:** Easy-to-Predict Trap drops 99% accuracy $\to$ 1% even under exact $\mathcal{N}(0, I)$ SIGReg. |
+| **What Does a Predictive Objective Select?** | `jsmy-CTH/predictive-representations` (Dec 2026) | GitHub / Lean 4 | **158-page, 43-file Lean 4 formalization:** proves predictability $\neq$ task relevance $\neq$ decision value for pure decoder-free JEPA (time-reversibility, probabilistic prediction, freezing, and width scaling cannot rescue unanchored JEPA alone). Directly motivates our **Cross-Depth Anchored JEPA** & **Modality-RAE** designs. |
 
 ---
 

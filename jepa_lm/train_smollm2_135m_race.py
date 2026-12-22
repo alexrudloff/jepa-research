@@ -82,6 +82,7 @@ def evaluate_135m(
     device: torch.device,
     tokenizer: Any | None = None,
     run_synthetic: bool = False,
+    run_w4a4: bool = True,
     synth_limit: int = 40,
     seed: int = 999,
 ) -> dict[str, Any]:
@@ -133,18 +134,20 @@ def evaluate_135m(
     val_int4 = float(np.mean(q_losses))
 
     # Strict W4A4 (or W1.58A4 when BitLinear) evaluation
-    rng_w4a4 = np.random.default_rng(seed)
-    w4a4_losses: list[float] = []
-    with w4a4_quantized_model(model, weight_group_size=32, act_group_size=0):
-        for _ in range(eval_batches):
-            xw = val_ds.sample_batch(batch_size, rng_w4a4, device)
-            if use_amp:
-                with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
+    val_w4a4 = val_ntp
+    if run_w4a4:
+        rng_w4a4 = np.random.default_rng(seed)
+        w4a4_losses: list[float] = []
+        with w4a4_quantized_model(model, weight_group_size=32, act_group_size=0):
+            for _ in range(eval_batches):
+                xw = val_ds.sample_batch(batch_size, rng_w4a4, device)
+                if use_amp:
+                    with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
+                        ow = model(xw, labels=xw)
+                else:
                     ow = model(xw, labels=xw)
-            else:
-                ow = model(xw, labels=xw)
-            w4a4_losses.append(float(ow.ntp_loss.item()))
-    val_w4a4 = float(np.mean(w4a4_losses))
+                w4a4_losses.append(float(ow.ntp_loss.item()))
+        val_w4a4 = float(np.mean(w4a4_losses))
 
     h_mat = np.concatenate(h_list, axis=0)
     if h_mat.shape[0] > 2048:
@@ -230,6 +233,7 @@ def main() -> None:
     p.add_argument("--eval-batches", type=int, default=16)
     p.add_argument("--val-every", type=int, default=0)
     p.add_argument("--run-synthetic", action="store_true")
+    p.add_argument("--save-ckpts", action="store_true")
     p.add_argument("--synth-limit", type=int, default=40)
     p.add_argument("--device", type=str, default="auto")
     p.add_argument("--seed", type=int, default=42)
@@ -363,6 +367,7 @@ def main() -> None:
                     eval_batches=args.eval_batches,
                     device=device,
                     run_synthetic=False,
+                    run_w4a4=False,
                 )
                 val_curve.append({
                     "step": float(step_idx + 1),
@@ -415,12 +420,25 @@ def main() -> None:
         print(
             f"  => {name}: val_ntp={eval_res['val_ntp_loss']:.4f} (PPL={eval_res['val_ppl']:.2f}) "
             f"INT4={eval_res['val_ntp_int4']:.4f} (dINT4={eval_res['int4_ntp_delta']:+.4f}) "
+            f"W4A4={eval_res['val_ntp_w4a4']:.4f} (dW4A4={eval_res['w4a4_ntp_delta']:+.4f}) "
             f"RankMe={100*eval_res['tier0_metrics']['backbone_rankme_ratio']:.1f}% "
             f"Iso={eval_res['tier0_metrics']['backbone_isoscore']:.4f} "
             f"Top1={100*eval_res['tier0_metrics']['backbone_top1_energy_frac']:.1f}% "
             f"Alerts={len(eval_res['tier0_alerts'])}",
             flush=True,
         )
+        if args.save_ckpts:
+            ckpt_dir = out_dir / "checkpoints"
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            torch.save(
+                {
+                    "variant": name,
+                    "model_cfg": asdict(model_cfg),
+                    "jepa_cfg": asdict(jepa_cfg),
+                    "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
+                },
+                ckpt_dir / f"{name}.pt",
+            )
         del model, opt, sched
         if device.type == "mps":
             torch.mps.empty_cache()

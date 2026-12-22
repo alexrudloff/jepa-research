@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-015",
+  "run_name": "bitnet_158b_pyramid_jepa_135m_5m",
+  "date_utc": "2026-12-22T13:59:46Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "native 1.58-bit ternary BitLinear {-1,0,+1} weights + per-token INT8 activations (FP32 CE & JEPA heads)"
+  },
+  "model_summary": {
+    "architecture": "Exact SmolLM2-135M (30 layers, 210 BitLinear layers, 134.5M inference params) + Multi-Timescale Cross-Depth JEPA Pyramid (L11/19/22->L30 K=2,4,8) + all-30-layer pre-RMSNorm SACReg (10.0x packed backbone 202.5->20.25 MB; 7.23x total 256.6->35.5 MB w/ INT4 embed; 0 extra inference params)",
+    "params": 136009728,
+    "inference_params": 134515008,
+    "kv_cache_mb_per_1k_bf16": 21.973,
+    "bf16_backbone_mb": 202.5,
+    "packed_158_backbone_mb": 20.251,
+    "backbone_compression_ratio": 10.0,
+    "packed_158_bf16_embed_mb": 74.318,
+    "packed_158_int4_embed_mb": 35.505,
+    "total_compression_vs_bf16_int4_embed": 7.23
+  },
+  "compute_accounting": {
+    "steps": 2492,
+    "baseline_ar_steps": 2500,
+    "step_flop_overhead_vs_ar": 1.003,
+    "total_active_flops": 4403348685324288.0,
+    "tokens_seen": 5103616,
+    "wall_clock_sec": 773.58,
+    "train_tokens_per_sec": 6597.4
+  },
+  "metrics": {
+    "headline": "135M 1.58-bit Pyramid JEPA (10x smaller backbone!) 5/5 sweep: -49.4 PPL vs 1.58-bit AR (269.2 vs 318.6), -18.7 PPL vs single-tap JEPA, -92.2 PPL vs EXP-009c BF16 AR (361.4) | W1.58A4 289.1 PPL | 0 alerts",
+    "val_ntp_loss": 5.5953,
+    "val_ppl": 269.17,
+    "val_ntp_w158a4": 5.6668,
+    "val_ppl_w158a4": 289.11,
+    "w158a4_ntp_delta": 0.0715,
+    "ar_158b_val_ntp_loss": 5.7638,
+    "ar_158b_val_ppl": 318.56,
+    "ar_158b_val_ntp_w158a4": 5.8349,
+    "ar_158b_val_ppl_w158a4": 342.02,
+    "single_tap_158b_val_ntp_loss": 5.6623,
+    "single_tap_158b_val_ppl": 287.82,
+    "single_tap_158b_val_ntp_w158a4": 5.7329,
+    "exp009c_bf16_ar_val_ntp_loss": 5.8899,
+    "exp009c_bf16_ar_val_ppl": 361.37,
+    "exp009c_bf16_jepa_val_ntp_loss": 5.7122,
+    "exp009c_bf16_jepa_val_ppl": 302.53,
+    "tokens_to_158b_ar_parity_ratio": 0.707,
+    "packed_base3_unpack_ntp_delta": -0.0003
+  },
+  "tier0_health": {
+    "layer_measured": 20,
+    "backbone_rankme_ratio": 0.6964,
+    "backbone_alpha_req": 1.4731,
+    "backbone_top1_energy_frac": 0.0319,
+    "backbone_isoscore": 0.206,
+    "backbone_sigreg": 0.027,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --quant-mode ternary_a8 --variants ar_baseline jepa_crossdepth_infonce_k2 jepa_pyramid_2_4_8_allsacreg --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --micro-batch 8 --grad-accum 1 --seq-len 256 --lr 8e-4 --eval-batches 20 --device mps --save-ckpts --out-dir runs/exp015_bitnet_158b_135m_5m",
+  "notes": "Superlinear scaling proof of Native 1.58-Bit Ternary JEPA-BitNet to exact 30-layer 134.5M SmolLM2-135M scale (5.12M FineWeb-Edu tokens, 4.40 PFLOPs, lr=8e-4). jepa_pyramid_2_4_8_allsacreg (L11/19/22->L30 K=2,4,8 + all-30-layer pre-RMSNorm SACReg, 1.003x FLOPs, 0 extra inference params) swept ALL 5 checkpoints (500, 1000, 1500, 2000, 2492) monotonically widening its margin over matched-LR 1.58-bit AR (-0.050 -> -0.094 -> -0.115 -> -0.151 -> -0.1685 NLL / -49.4 PPL, reaching AR's 5.12M-tok score in ~3.62M tok = ~1.41x token/FLOP efficiency) and beating single-tap 1.58-bit JEPA by -18.7 PPL (269.2 vs 287.8; 4.7x larger PPL win than at 30M in EXP-014!). Even at extreme W1.58A4 (1.58-bit weights + 4-bit activations), Pyramid JEPA hit 289.1 PPL — beating 1.58-bit AR with 8-bit activations (318.6 PPL) and EXP-009c 16-bit BF16 AR (361.4 PPL; note EXP-009c used lr=4e-4, matched-LR 8e-4 BF16 control queued as EXP-017). Physically verified 5-trits/byte base-3 export of all 210 BitLinear layers: 10.0x backbone compression (202.5 -> 20.25 MB; 256.65 -> 74.46 MB disk w/ BF16 embed, 35.51 MB w/ INT4 embed) with -0.00032 NLL unpack parity on held-out validation tokens and 0 Tier-0 alerts."
+}

@@ -215,6 +215,11 @@ def test_pyramid_jepa_allsacreg_w4a4_and_bitnet_ternary():
 
     # Verify full-model unpack into standard Llama graph preserves forward NTP loss!
     bmodel.eval()
+    with torch.no_grad():
+        with w4a4_quantized_model(bmodel, weight_group_size=32, act_group_size=0) as n_hooks:
+            assert n_hooks == 7 * bcfg.num_hidden_layers
+            w158a4_loss = float(bmodel(x, labels=x).ntp_loss.item())
+            assert w158a4_loss > 0.0
     infer_cfg = ModelConfig.tiny_debug(vocab_size=128)
     infer_model = JepaLlamaLM(infer_cfg, JepaConfig(objective="none", regularizer="none"))
     n_loaded = load_bitnet_158_into_standard_model(infer_model, bundle, act_bits=8)

@@ -109,7 +109,7 @@ class BitLinear(nn.Linear):
 def int4_quantized_weights(
     model: nn.Module,
     group_size: int = 32,
-    skip_name_substrings: tuple[str, ...] = ("embed", "lm_head"),
+    skip_name_substrings: tuple[str, ...] = ("embed", "lm_head", "jepa_head", "pyramid_heads"),
 ) -> Iterator[int]:
     """Temporarily replace nn.Linear weights with group-32 INT4 fake-quantized copies (W4A16)."""
     backups: list[tuple[nn.Parameter, torch.Tensor]] = []
@@ -136,7 +136,7 @@ def w4a4_quantized_model(
     model: nn.Module,
     weight_group_size: int = 32,
     act_group_size: int = 0,
-    skip_name_substrings: tuple[str, ...] = ("embed", "lm_head", "jepa_head"),
+    skip_name_substrings: tuple[str, ...] = ("embed", "lm_head", "jepa_head", "pyramid_heads"),
 ) -> Iterator[int]:
     """Temporarily apply W4A4 (group-32 INT4 weights + per-token INT4 activations) to all backbone Linears.
 
@@ -151,12 +151,12 @@ def w4a4_quantized_model(
     with int4_quantized_weights(model, group_size=weight_group_size, skip_name_substrings=skip_name_substrings) as n_w:
         try:
             for name, mod in model.named_modules():
-                if not isinstance(mod, nn.Linear) or isinstance(mod, BitLinear):
+                if not isinstance(mod, nn.Linear):
                     continue
                 if any(sub in name for sub in skip_name_substrings):
                     continue
                 hooks.append(mod.register_forward_pre_hook(_act_pre_hook))
-            yield n_w
+            yield n_w if n_w > 0 else len(hooks)
         finally:
             for h in hooks:
                 h.remove()
