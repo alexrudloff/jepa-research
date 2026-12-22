@@ -169,6 +169,37 @@ def cosine_jepa_loss(z_pred: torch.Tensor, z_target: torch.Tensor) -> torch.Tens
     return (1.0 - (p * t).sum(dim=-1)).mean()
 
 
+def infonce_jepa_loss(
+    z_pred: torch.Tensor,
+    z_target: torch.Tensor,
+    temp: float = 0.07,
+    max_pairs: int = 512,
+    symmetric: bool = True,
+) -> torch.Tensor:
+    """Contrastive InfoNCE / CPC-JEPA loss maximizing I(z_pred; z_target) with zero centroid blur.
+
+    Unlike MSE/Flow, InfoNCE maximizes the log density ratio log p(future|ctx)/p(future), so it is
+    mathematically immune to multimodal conditional-mean collapse, adds zero Gaussian sampling noise,
+    and automatically enforces uniformity via in-batch negatives (VL-JEPA / CPC paradigm).
+    """
+    n = z_pred.shape[0]
+    if n < 2:
+        return z_pred.new_zeros(())
+    if n > max_pairs:
+        idx = torch.randperm(n, device=z_pred.device)[:max_pairs]
+        z_pred = z_pred[idx]
+        z_target = z_target[idx]
+        n = max_pairs
+    p = F.normalize(z_pred.float(), dim=-1)
+    t = F.normalize(z_target.detach().float(), dim=-1)
+    logits = (p @ t.T) / temp
+    labels = torch.arange(n, device=p.device)
+    loss = F.cross_entropy(logits, labels)
+    if symmetric:
+        loss = 0.5 * (loss + F.cross_entropy(logits.T, labels))
+    return loss
+
+
 def mse_jepa_loss(z_pred: torch.Tensor, z_target: torch.Tensor) -> torch.Tensor:
     """Deterministic MSE in normalized latent space (control expected to exhibit centroid blur)."""
     p = F.normalize(z_pred.float(), dim=-1)
@@ -247,13 +278,15 @@ def flow_matching_loss(
     cond: torch.Tensor,
     z_target: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Conditional Flow Matching (CFM) loss in normalized JEPA latent space.
+    """Conditional Flow Matching (CFM) loss in unit-variance-scaled JEPA latent space.
 
-    Transports x_0 ~ N(0, I) to clean target x_1 = normalize(z_target) along linear path
-    x_t = (1 - t) x_0 + t x_1 with target velocity v* = x_1 - x_0.
+    Scales unit-sphere target by sqrt(D) so E[x1_i^2] == 1.0 == E[x0_i^2] (exact 1:1 SNR!).
+    Without sqrt(D) scaling, x1 has variance 1/D vs x0 variance 1.0, drowning signal in noise.
+    Transports x_0 ~ N(0, I) to x_1 along linear path x_t = (1 - t) x_0 + t x_1 with v* = x_1 - x_0.
     Ref: Flow-JEPA (arXiv:2608.29029).
     """
-    x1 = F.normalize(z_target.detach().float(), dim=-1)
+    d = float(z_target.shape[-1])
+    x1 = F.normalize(z_target.detach().float(), dim=-1) * math.sqrt(d)
     x0 = torch.randn_like(x1)
     t = torch.rand((x1.shape[0], 1), device=x1.device, dtype=x1.dtype)
     xt = (1.0 - t) * x0 + t * x1

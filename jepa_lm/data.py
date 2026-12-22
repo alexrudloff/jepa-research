@@ -18,10 +18,17 @@ import torch
 class MemmapTokenDataset:
     """Zero-copy uint16/uint32 packed token shard loader (standard NanoGPT/OLMo format)."""
 
-    def __init__(self, bin_path: str | Path, seq_len: int, dtype: np.dtype = np.uint16) -> None:
+    def __init__(
+        self,
+        bin_path: str | Path,
+        seq_len: int,
+        dtype: np.dtype = np.uint16,
+        max_tokens: int | None = None,
+    ) -> None:
         self.path = Path(bin_path)
         self.seq_len = seq_len
-        self.data = np.memmap(self.path, dtype=dtype, mode="r")
+        raw = np.memmap(self.path, dtype=dtype, mode="r")
+        self.data = raw[:max_tokens] if (max_tokens is not None and max_tokens > 0) else raw
         if len(self.data) <= seq_len + 1:
             raise ValueError(f"Shard {self.path} too small ({len(self.data)} tokens) for seq_len={seq_len}")
 
@@ -34,7 +41,8 @@ class MemmapTokenDataset:
         max_start = len(self.data) - self.seq_len
         starts = rng.integers(0, max_start, size=batch_size)
         batch = np.stack([self.data[s : s + self.seq_len].astype(np.int64) for s in starts], axis=0)
-        return torch.from_numpy(batch).to(device=device, non_blocking=True)
+        # Never use non_blocking=True on unpinned temporary numpy buffers (can race with GC on MPS!)
+        return torch.from_numpy(batch).to(device=device)
 
 
 class SyntheticBranchingCorpus:
@@ -115,13 +123,20 @@ def prepare_fineweb_edu_shards(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    tok_path = hf_hub_download(repo_id=tokenizer_name, filename="tokenizer.json")
+    def _hf_get(repo_id: str, filename: str, repo_type: str | None = None) -> str:
+        kw = {"repo_type": repo_type} if repo_type else {}
+        try:
+            return hf_hub_download(repo_id=repo_id, filename=filename, local_files_only=True, **kw)
+        except Exception:
+            return hf_hub_download(repo_id=repo_id, filename=filename, **kw)
+
+    tok_path = _hf_get(tokenizer_name, "tokenizer.json")
     tok = Tokenizer.from_file(tok_path)
     eos_id = tok.token_to_id("<|endoftext|>")
     if eos_id is None:
         eos_id = 0
 
-    pq_path = hf_hub_download(repo_id=dataset_name, filename=parquet_filename, repo_type="dataset")
+    pq_path = _hf_get(dataset_name, parquet_filename, repo_type="dataset")
     df = pl.read_parquet(pq_path, columns=["text"])
     texts = df["text"].to_list()
 

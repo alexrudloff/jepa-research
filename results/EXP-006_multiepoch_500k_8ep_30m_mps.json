@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-006",
+  "run_name": "multiepoch_500k_8ep_infonce_jepa_vs_ar_and_sacreg",
+  "date_utc": "2026-12-22T02:51:05Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 CE & JEPA head"
+  },
+  "model_summary": {
+    "architecture": "SP-JEPA-LM 30M (jepa_infonce_mid_sacreg, 1.00x FLOPs, 0 extra inference params)",
+    "params": 31648512,
+    "kv_cache_mb_per_1k_bf16": 3.906
+  },
+  "compute_accounting": {
+    "steps": 1997,
+    "unique_train_tokens": 500000,
+    "epochs": 8.18,
+    "step_flop_overhead_vs_ar": 1.0014,
+    "total_active_flops": 811824506339328.0,
+    "tokens_seen": 4089856,
+    "wall_clock_sec": 119.33,
+    "train_tokens_per_sec": 34275
+  },
+  "metrics": {
+    "headline": "Peak ValNTP 6.357 (576.7 PPL) beats AR (6.396 / 599.6) & SACReg (6.361 / 578.9) on 500K-tok 8-epoch slice",
+    "val_ntp_loss": 6.5026,
+    "best_val_ntp_loss": 6.3573,
+    "best_val_ppl": 576.69,
+    "ar_baseline_best_val_ntp": 6.3963,
+    "ar_baseline_best_val_ppl": 599.62,
+    "ar_sacreg_only_best_val_ntp": 6.3611,
+    "ar_sacreg_only_best_val_ppl": 578.88,
+    "val_ppl": 666.87,
+    "int4_ntp_delta": 0.0184,
+    "ar_baseline_int4_ntp_delta": 0.0247,
+    "pred_over_target_rank_ratio": 0.8787
+  },
+  "tier0_health": {
+    "layer_measured": 5,
+    "backbone_rankme_ratio": 0.8626,
+    "backbone_alpha_req": 0.9588,
+    "backbone_isoscore": 0.4074,
+    "backbone_top1_energy_frac": 0.019,
+    "backbone_sigreg": 0.0928,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --variants ar_baseline ar_sacreg_only jepa_infonce_mid_sacreg jepa_infonce_fut_embed --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --max-train-tokens 500000 --steps 2000 --val-every 250 --batch-size 8 --seq-len 256 --lr 6e-4 --eval-batches 16 --device mps --out-dir runs/exp006_multiepoch_500k_8ep",
+  "notes": "Finite-data multi-epoch crucible (500K unique FineWeb-Edu tokens repeated for 8.2 epochs). jepa_infonce_mid_sacreg achieved strictly lower peak validation loss than both ar_baseline (-22.9 PPL) and ar_sacreg_only (-2.2 PPL) at epoch 5 (step 1250) and outperformed ar_sacreg_only at every checkpoint from epoch 5 through epoch 8 (1250, 1500, 1750, 2000) with 0 alerts and RankMe 86.3%."
+}

@@ -24,6 +24,7 @@ from jepa_lm.losses import (
     cosine_jepa_loss,
     energy_score_loss,
     flow_matching_loss,
+    infonce_jepa_loss,
     local_stp_loss,
     mop_wta_loss,
     mse_jepa_loss,
@@ -138,8 +139,22 @@ class JepaPredictorHead(nn.Module):
     def __init__(self, d_in: int, cfg: JepaConfig, target_dim: int | None = None) -> None:
         super().__init__()
         self.cfg = cfg
-        self.d_proj = cfg.proj_dim or d_in
-        self.d_target = target_dim or self.d_proj
+        self.d_in = d_in
+        self.d_proj = cfg.proj_dim or max(32, int(round(d_in * cfg.proj_dim_mult)))
+        if target_dim is not None:
+            self.d_target = target_dim
+        elif cfg.target_mode in ("future_embed", "future_embed_beyond", "last_chunk"):
+            self.d_target = d_in
+        else:
+            self.d_target = self.d_proj
+
+        # Fixed non-collapsing Rademacher slot-binding keys for order-preserving pure-future embedding targets
+        g_key = torch.Generator().manual_seed(1337)
+        slot_signs = torch.randint(0, 2, (cfg.chunk_size, d_in), generator=g_key).float() * 2.0 - 1.0
+        slot_weights = torch.tensor([0.8**i for i in range(cfg.chunk_size)], dtype=torch.float32)
+        slot_weights = slot_weights / slot_weights.norm()
+        self.register_buffer("slot_signs", slot_signs, persistent=False)
+        self.register_buffer("slot_weights", slot_weights, persistent=False)
 
         # Lightweight projector from mid-layer encoder state -> JEPA space
         self.projector = nn.Sequential(
@@ -150,7 +165,7 @@ class JepaPredictorHead(nn.Module):
         )
 
         obj = cfg.objective
-        if obj in ("mse", "cosine", "salt"):
+        if obj in ("mse", "cosine", "infonce", "salt"):
             self.predictor = nn.Sequential(
                 nn.Linear(self.d_proj, self.d_proj, bias=False),
                 nn.GELU(),
@@ -181,38 +196,144 @@ class JepaPredictorHead(nn.Module):
         else:
             self.predictor = nn.Identity()
 
+        # Strictly-causal Predictive-Residual Foresight Skip back into upper Transformer layers
+        self.foresight_norm: RMSNorm | None = None
+        self.foresight_out: nn.Linear | None = None
+        self.foresight_gate: nn.Parameter | None = None
+        if cfg.use_foresight_skip:
+            in_f = self.d_target * cfg.mop_heads if obj == "mop" else self.d_target
+            self.foresight_norm = RMSNorm(in_f)
+            self.foresight_out = nn.Linear(in_f, d_in, bias=False)
+            self.foresight_gate = nn.Parameter(torch.zeros(()))
+
+    def compute_foresight_residual(self, h_mid: torch.Tensor) -> torch.Tensor:
+        """Compute strictly causal multi-token JEPA foresight residual delta for every token position.
+
+        Because this applies only pointwise MLPs to h_mid[:, t, :], position t depends ONLY on
+        tokens 0..t (100% causal, zero future leakage).
+        """
+        assert self.foresight_norm is not None and self.foresight_out is not None and self.foresight_gate is not None
+        z_all = self.projector(h_mid)  # (B, T, d_proj)
+        obj = self.cfg.objective
+        if obj == "mop":
+            # Inject ALL K multimodal future branch hypotheses simultaneously (defeats centroid blur!)
+            plan = self.predictor(z_all)  # (B, T, K * d_target)
+        elif obj == "flow":
+            # Deterministic 1-step midpoint flow estimate v(x_0=0, t=0, cond=z_all) = E[x_1 | cond]
+            zeros_x = torch.zeros((*z_all.shape[:-1], self.d_target), device=z_all.device, dtype=z_all.dtype)
+            zeros_t = torch.zeros((*z_all.shape[:-1], 1), device=z_all.device, dtype=z_all.dtype)
+            plan = self.predictor(torch.cat([zeros_x, z_all, zeros_t], dim=-1))
+        elif obj == "energy":
+            zeros_n = torch.zeros((*z_all.shape[:-1], self.noise_dim), device=z_all.device, dtype=z_all.dtype)
+            plan = self.predictor(torch.cat([z_all, zeros_n], dim=-1))
+        else:
+            plan = self.predictor(z_all)
+        return torch.tanh(self.foresight_gate).to(h_mid.dtype) * self.foresight_out(self.foresight_norm(plan))
+
     def forward_and_loss(
         self,
         h_mid: torch.Tensor,
         salt_target_chunks: torch.Tensor | None = None,
+        token_embeds: torch.Tensor | None = None,
+        h_last: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         """Compute chunk-horizon JEPA prediction loss + anti-collapse regularizers in one pass.
 
-        Chunk alignment (strictly causal, zero leakage):
-          - Sequence of length T is partitioned into C = T // K chunks of K tokens.
-          - Context state at end of chunk j: h_ctx[j] = h_mid[:, (j+1)*K - 1, :]  (sees <= chunk j)
-          - Target state of NEXT chunk j+1:  h_tgt[j] = mean(h_mid[:, (j+1)*K : (j+2)*K, :])
-          - Pairs (j = 0 .. C-2) predict next-chunk semantics from causal prefix in ONE forward pass!
+        Supports five strictly-causal target modes:
+          - mid_chunk: mean(h_mid[t+1..t+K])
+          - last_chunk: Cross-Depth Semantic JEPA -> h_mid predicts detached final-layer mean(h_last[t+1..t+K])
+          - delta_h: mean(h_mid[t+1..t+K]) - h_mid[t] (pure future innovation)
+          - future_embed: fixed order-preserving VSA binding of pure future token embeddings t+1..t+K
+          - future_embed_beyond: fixed order-preserving VSA binding of beyond-NTP embeddings t+2..t+K+1
         """
         b, t, d = h_mid.shape
         k = self.cfg.chunk_size
-        n_chunks = t // k
-        if n_chunks < 2:
-            zero = h_mid.new_zeros(())
-            return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+        mode = self.cfg.target_mode
+        use_fixed_future_embed = mode in ("future_embed", "future_embed_beyond") and salt_target_chunks is None
+        use_last_chunk = mode == "last_chunk" and salt_target_chunks is None
 
-        trimmed = h_mid[:, : n_chunks * k, :]  # (B, C*K, D)
-        chunks = trimmed.view(b, n_chunks, k, d)
-        # Causal context at end of chunks 0..C-2
-        h_ctx = chunks[:, :-1, -1, :].reshape(-1, d)  # (N, D)
-        # Target mean embedding of chunks 1..C-1
-        h_tgt_raw = chunks[:, 1:, :, :].mean(dim=2).reshape(-1, d)  # (N, D)
+        if use_last_chunk:
+            assert h_last is not None, "h_last required for last_chunk Cross-Depth JEPA target_mode"
+            if self.cfg.dense_lookahead:
+                if t <= k:
+                    zero = h_mid.new_zeros(())
+                    return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+                h_ctx = h_mid[:, :-k, :].reshape(-1, d)
+                z_tgt = (
+                    F.avg_pool1d(h_last.detach().float()[:, 1:, :].transpose(1, 2), kernel_size=k, stride=1)
+                    .transpose(1, 2)
+                    .reshape(-1, d)
+                )
+            else:
+                n_chunks = t // k
+                if n_chunks < 2:
+                    zero = h_mid.new_zeros(())
+                    return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+                h_ctx = h_mid[:, : n_chunks * k, :].view(b, n_chunks, k, d)[:, :-1, -1, :].reshape(-1, d)
+                z_tgt = (
+                    h_last.detach().float()[:, : n_chunks * k, :].view(b, n_chunks, k, d)[:, 1:, :, :].mean(dim=2).reshape(-1, d)
+                )
+            h_tgt_raw = None
+        elif use_fixed_future_embed:
+            assert token_embeds is not None, "token_embeds required for future_embed target_mode"
+            offset = 2 if mode == "future_embed_beyond" else 1
+            if t <= k + offset - 1:
+                zero = h_mid.new_zeros(())
+                return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+            n_pos = t - (k + offset - 1)
+            # Normalize each token embedding independently to unit RMS so rare/common tokens balance cleanly
+            e_norm = F.normalize(token_embeds.detach().float(), dim=-1) * math.sqrt(float(d))
+            # Order-preserving VSA binding across K future slots: sum_m w_m * (sign_m * E[t + offset + m])
+            fut = h_mid.new_zeros((b, n_pos, d), dtype=torch.float32)
+            for m in range(k):
+                fut = fut + self.slot_weights[m] * (e_norm[:, offset + m : offset + m + n_pos, :] * self.slot_signs[m])
+            if self.cfg.dense_lookahead:
+                h_ctx = h_mid[:, :n_pos, :].reshape(-1, d)
+                z_tgt = fut.reshape(-1, d).detach()
+            else:
+                # Sample at chunk boundaries (k-1, 2k-1, ...) within valid n_pos
+                idxs = torch.arange(k - 1, n_pos, k, device=h_mid.device)
+                if idxs.numel() == 0:
+                    zero = h_mid.new_zeros(())
+                    return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+                h_ctx = h_mid[:, idxs, :].reshape(-1, d)
+                z_tgt = fut[:, idxs, :].reshape(-1, d).detach()
+            h_tgt_raw = None
+        elif self.cfg.dense_lookahead and salt_target_chunks is None:
+            if t <= k:
+                zero = h_mid.new_zeros(())
+                return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+            # Supervise EVERY position t in [0 .. T-K-1] against mean(t+1 .. t+K) in O(T)
+            h_ctx = h_mid[:, :-k, :].reshape(-1, d)
+            h_tgt_raw = (
+                F.avg_pool1d(h_mid[:, 1:, :].transpose(1, 2), kernel_size=k, stride=1)
+                .transpose(1, 2)
+                .reshape(-1, d)
+            )
+            if mode == "delta_h":
+                h_tgt_raw = h_tgt_raw - h_ctx.detach()
+            z_tgt = self.projector(h_tgt_raw)
+        else:
+            n_chunks = t // k
+            if n_chunks < 2:
+                zero = h_mid.new_zeros(())
+                return {"jepa_loss": zero, "reg_loss": zero, "sadl_loss": zero}
+
+            trimmed = h_mid[:, : n_chunks * k, :]  # (B, C*K, D)
+            chunks = trimmed.view(b, n_chunks, k, d)
+            # Causal context at end of chunks 0..C-2
+            h_ctx = chunks[:, :-1, -1, :].reshape(-1, d)  # (N, D)
+            # Target mean embedding of chunks 1..C-1
+            h_tgt_raw = chunks[:, 1:, :, :].mean(dim=2).reshape(-1, d)  # (N, D)
+            if mode == "delta_h":
+                h_tgt_raw = h_tgt_raw - h_ctx.detach()
+            if salt_target_chunks is not None:
+                z_tgt = salt_target_chunks.reshape(-1, salt_target_chunks.shape[-1]).detach()
+            else:
+                z_tgt = self.projector(h_tgt_raw)  # (N, d_proj)
 
         z_ctx = self.projector(h_ctx)  # (N, d_proj)
-        if salt_target_chunks is not None:
-            z_tgt = salt_target_chunks.reshape(-1, salt_target_chunks.shape[-1]).detach()
-        else:
-            z_tgt = self.projector(h_tgt_raw)  # (N, d_proj)
+        fixed_target = salt_target_chunks is not None or use_fixed_future_embed or use_last_chunk
 
         obj = self.cfg.objective
         z_pred_diag: torch.Tensor
@@ -223,6 +344,10 @@ class JepaPredictorHead(nn.Module):
         elif obj in ("cosine", "salt"):
             z_pred = self.predictor(z_ctx)
             j_loss = cosine_jepa_loss(z_pred, z_tgt)
+            z_pred_diag = z_pred
+        elif obj == "infonce":
+            z_pred = self.predictor(z_ctx)
+            j_loss = infonce_jepa_loss(z_pred, z_tgt, temp=0.07, max_pairs=512, symmetric=True)
             z_pred_diag = z_pred
         elif obj == "mop":
             raw = self.predictor(z_ctx).view(-1, self.cfg.mop_heads, self.d_target)
@@ -255,29 +380,33 @@ class JepaPredictorHead(nn.Module):
                 sigreg_loss(z_ctx, num_slices=self.cfg.num_slices)
                 + sigreg_loss(z_pred_diag, num_slices=self.cfg.num_slices)
             )
-            if salt_target_chunks is None:
+            if not fixed_target:
                 reg_l = reg_l + 0.5 * sigreg_loss(z_tgt, num_slices=self.cfg.num_slices)
         elif reg == "visreg":
             reg_l = 0.5 * (
                 visreg_loss(z_ctx, num_slices=self.cfg.num_slices)
                 + visreg_loss(z_pred_diag, num_slices=self.cfg.num_slices)
             )
-            if salt_target_chunks is None:
+            if not fixed_target:
                 reg_l = reg_l + 0.5 * visreg_loss(z_tgt, num_slices=self.cfg.num_slices)
         elif reg == "sadl":
             sadl_l = sadl_loss(h_ctx, z_ctx) + 0.5 * sadl_loss(z_ctx.detach(), z_pred_diag)
-            if salt_target_chunks is None:
+            if not fixed_target and h_tgt_raw is not None:
                 sadl_l = sadl_l + 0.5 * sadl_loss(h_tgt_raw, z_tgt)
         elif reg == "sadl_visreg":
             reg_l = 0.5 * (
                 visreg_loss(z_ctx, num_slices=self.cfg.num_slices)
                 + visreg_loss(z_pred_diag, num_slices=self.cfg.num_slices)
             )
-            if salt_target_chunks is None:
+            if not fixed_target:
                 reg_l = reg_l + 0.5 * visreg_loss(z_tgt, num_slices=self.cfg.num_slices)
             sadl_l = sadl_loss(h_ctx, z_ctx) + 0.5 * sadl_loss(z_ctx.detach(), z_pred_diag)
         elif reg == "sacreg":
-            reg_l = sacreg_loss(h_ctx) + 0.5 * sacreg_loss(z_pred_diag)
+            # Apply SACReg strictly on unnormalized backbone states h_ctx (+ learned projector target z_tgt if not fixed)
+            reg_l = sacreg_loss(h_ctx)
+            if not fixed_target:
+                reg_l = reg_l + 0.25 * sacreg_loss(z_tgt)
+            sadl_l = sadl_loss(h_ctx, z_ctx)
 
         return {
             "jepa_loss": j_loss,
@@ -375,11 +504,16 @@ class JepaLlamaLM(nn.Module):
 
         jepa_flops = 0.0
         if self.jepa_head is not None:
-            j_params = sum(p.numel() for p in self.jepa_head.parameters())
-            # Runs at chunk rate (tokens / chunk_size)
-            n_chunks = tokens / float(max(self.jepa_cfg.chunk_size, 1))
+            proj_pred_params = sum(p.numel() for p in self.jepa_head.projector.parameters()) + sum(
+                p.numel() for p in self.jepa_head.predictor.parameters()
+            )
+            # Rate is all tokens if dense_lookahead else chunk rate (tokens / chunk_size)
+            n_pairs = tokens if self.jepa_cfg.dense_lookahead else (tokens / float(max(self.jepa_cfg.chunk_size, 1)))
             mult = self.jepa_cfg.energy_samples if self.jepa_cfg.objective == "energy" else 1
-            jepa_flops += 6.0 * float(j_params) * n_chunks * float(mult)
+            jepa_flops += 6.0 * float(proj_pred_params) * n_pairs * float(mult)
+            if self.jepa_cfg.use_foresight_skip and self.jepa_head.foresight_out is not None:
+                f_params = proj_pred_params + sum(p.numel() for p in self.jepa_head.foresight_out.parameters())
+                jepa_flops += 6.0 * float(f_params) * tokens
 
         salt_flops = 0.0
         if self.salt_teacher is not None and hasattr(self.salt_teacher, "model_cfg"):
@@ -407,9 +541,11 @@ class JepaLlamaLM(nn.Module):
         input_ids: torch.Tensor,
         labels: torch.Tensor | None = None,
         return_diagnostics: bool = False,
+        jepa_weight_scale: float = 1.0,
     ) -> ForwardOutput:
         b, t = input_ids.shape
-        x = self.embed_tokens(input_ids)
+        tok_emb = self.embed_tokens(input_ids)
+        x = tok_emb
         cos, sin = _build_rope_cache(t, self.model_cfg.head_dim, self.model_cfg.rope_theta, x.device, x.dtype)
 
         h_mid: torch.Tensor | None = None
@@ -417,6 +553,8 @@ class JepaLlamaLM(nn.Module):
             x = blk(x, cos, sin)
             if idx == self.jepa_layer:
                 h_mid = x
+                if self.jepa_head is not None and self.jepa_cfg.use_foresight_skip:
+                    x = x + self.jepa_head.compute_foresight_residual(h_mid)
 
         h_last = self.norm(x)
         logits = self.lm_head(h_last)
@@ -426,7 +564,7 @@ class JepaLlamaLM(nn.Module):
             shift_logits = logits[:, :-1, :].contiguous()
             shift_labels = labels[:, 1:].contiguous()
             ntp_loss = F.cross_entropy(
-                shift_logits.view(-1, shift_logits.size(-1)),
+                shift_logits.view(-1, shift_logits.size(-1)).float(),
                 shift_labels.view(-1),
                 ignore_index=-100,
             )
@@ -454,6 +592,8 @@ class JepaLlamaLM(nn.Module):
                 j_out = self.jepa_head.forward_and_loss(
                     h_mid.float(),
                     salt_target_chunks=salt_chunks.float() if salt_chunks is not None else None,
+                    token_embeds=tok_emb.detach().float(),
+                    h_last=h_last.detach().float(),
                 )
             jepa_loss = j_out["jepa_loss"]
             reg_loss = j_out["reg_loss"]
@@ -467,12 +607,26 @@ class JepaLlamaLM(nn.Module):
                     "h_last": h_last[:, -1, :].detach(),
                 }
 
+        elif self.jepa_head is None and h_mid is not None and self.jepa_cfg.regularizer != "none":
+            # Pure backbone geometry regularization ablation (e.g., ar_sacreg_only without JEPA predictor!)
+            k = self.jepa_cfg.chunk_size
+            n_c = t // k
+            if n_c >= 2:
+                h_ctx_only = h_mid[:, : n_c * k, :].view(b, n_c, k, -1)[:, :-1, -1, :].reshape(-1, h_mid.shape[-1])
+                with torch.autocast(device_type=h_mid.device.type, enabled=False):
+                    if self.jepa_cfg.regularizer == "sacreg":
+                        reg_loss = sacreg_loss(h_ctx_only.float())
+                    elif self.jepa_cfg.regularizer == "visreg":
+                        reg_loss = visreg_loss(h_ctx_only.float(), num_slices=self.jepa_cfg.num_slices)
+                    elif self.jepa_cfg.regularizer == "sigreg":
+                        reg_loss = sigreg_loss(h_ctx_only.float(), num_slices=self.jepa_cfg.num_slices)
+
         if self.jepa_cfg.use_local_stp and h_mid is not None:
             stp_l = local_stp_loss(h_mid, window=self.jepa_cfg.stp_window)
 
         total_loss = (
             self.jepa_cfg.lambda_ntp * ntp_loss
-            + self.jepa_cfg.lambda_jepa * jepa_loss
+            + (self.jepa_cfg.lambda_jepa * jepa_weight_scale) * jepa_loss
             + self.jepa_cfg.lambda_reg * reg_loss
             + self.jepa_cfg.lambda_sadl * sadl_l
             + self.jepa_cfg.lambda_stp * stp_l

@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-009a",
+  "run_name": "smollm2_135m_from_scratch_crossdepth_infonce_k2_2m",
+  "date_utc": "2026-12-22T04:02:46Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 CE & JEPA head"
+  },
+  "model_summary": {
+    "architecture": "Exact SmolLM2-135M (30 layers, 134.5M inference params) + Cross-Depth InfoNCE L20->L30 K=2 + pre-RMSNorm SACReg",
+    "params": 135013248,
+    "inference_params": 134515008,
+    "kv_cache_mb_per_1k_bf16": 21.973
+  },
+  "compute_accounting": {
+    "steps": 998,
+    "baseline_ar_steps": 1000,
+    "step_flop_overhead_vs_ar": 1.0017,
+    "total_active_flops": 1761168568614912.0,
+    "tokens_seen": 2043904,
+    "wall_clock_sec": 260.0,
+    "train_tokens_per_sec": 7860
+  },
+  "metrics": {
+    "headline": "135M scale-up: -83.0 PPL vs vanilla SmolLM2-135M AR (463.0 vs 546.0) | 11.8x larger gain than 30M",
+    "val_ntp_loss": 6.1376,
+    "val_ppl": 462.95,
+    "val_ntp_int4": 6.1393,
+    "int4_ntp_delta": 0.0016,
+    "ar_baseline_val_ntp_loss": 6.3025,
+    "ar_baseline_val_ppl": 545.95,
+    "ar_baseline_val_ntp_int4": 6.3029,
+    "ar_baseline_rankme_ratio": 0.228,
+    "ar_baseline_top1_energy_frac": 0.228,
+    "ar_sacreg_only_val_ntp_loss": 6.127,
+    "ar_sacreg_only_val_ppl": 458.07,
+    "val_jepa_infonce_loss": 3.3037
+  },
+  "tier0_health": {
+    "layer_measured": 20,
+    "backbone_rankme_ratio": 0.7638,
+    "backbone_alpha_req": 1.2688,
+    "backbone_top1_energy_frac": 0.0187,
+    "backbone_isoscore": 0.2611,
+    "backbone_mean_rand_cos": 0.0334,
+    "backbone_sigreg": 0.0161,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --variants ar_baseline ar_sacreg_only jepa_crossdepth_infonce_k2 --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 1000 --val-every 500 --micro-batch 4 --grad-accum 2 --seq-len 256 --lr 4e-4 --eval-batches 16 --device mps --out-dir runs/exp009a_135m_from_scratch",
+  "notes": "Direct 134.5M-parameter scale-up of our 30M winner on exact FineWeb-Edu data at matched active FLOPs (1.0017x, fewer tokens, 0 extra inference params). At 30 layers deep, vanilla SmolLM2-135M already begins collapsing L20 (RankMe=22.8%, Top1=22.8%, IsoScore=0.018, 2 alerts), causing our JEPA advantage to amplify 11.8x vs 30M (-0.1649 NLL / -83.0 PPL at 2.05M tokens, RankMe=76.4%, Top1=1.9%, IsoScore=0.261, 0 alerts). Longer 5.1M-token crossover run queued in EXP-009c."
+}

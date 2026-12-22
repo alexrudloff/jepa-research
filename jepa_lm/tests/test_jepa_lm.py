@@ -70,6 +70,85 @@ def test_strict_causal_no_future_leakage():
     assert torch.allclose(o1.logits[:, :8, :], o2.logits[:, :8, :], atol=1e-5)
 
 
+@pytest.mark.parametrize("objective", ["flow", "mop"])
+def test_dense_lookahead_and_foresight_skip_strict_causality_and_backward(objective):
+    torch.manual_seed(2)
+    cfg = ModelConfig.tiny_debug(vocab_size=128)
+    jcfg = JepaConfig(
+        objective=objective,
+        regularizer="sacreg",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.1,
+        lambda_reg=0.05,
+    )
+    model = JepaLlamaLM(cfg, jcfg)
+    # Give foresight gate a non-zero value to verify foresight path itself has ZERO future leakage!
+    with torch.no_grad():
+        model.jepa_head.foresight_gate.fill_(0.5)
+
+    x1 = torch.randint(0, 128, (2, 24))
+    out = model(x1, labels=x1, return_diagnostics=True)
+    assert torch.isfinite(out.loss)
+    out.loss.backward()
+    assert model.jepa_head.foresight_gate.grad is not None
+
+    model.eval()
+    x2 = x1.clone()
+    x2[:, 12:] = (x2[:, 12:] + 1) % 128
+    with torch.no_grad():
+        l1 = model(x1).logits
+        l2 = model(x2).logits
+    assert torch.allclose(l1[:, :12, :], l2[:, :12, :], atol=1e-5)
+
+
+def test_ar_sacreg_only_ablation_works_without_jepa_head():
+    torch.manual_seed(3)
+    cfg = ModelConfig.tiny_debug(vocab_size=128)
+    model = JepaLlamaLM(cfg, JepaConfig(objective="none", regularizer="sacreg", lambda_reg=0.05))
+    assert model.jepa_head is None
+    x = torch.randint(0, 128, (4, 32))
+    out = model(x, labels=x)
+    assert float(out.reg_loss.item()) > 0.0
+    assert float(out.jepa_loss.item()) == 0.0
+    out.loss.backward()
+
+
+@pytest.mark.parametrize("target_mode", ["delta_h", "future_embed", "future_embed_beyond"])
+def test_pure_future_target_modes_strict_causality_and_snr(target_mode):
+    torch.manual_seed(4)
+    cfg = ModelConfig.tiny_debug(vocab_size=128)
+    jcfg = JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        target_mode=target_mode,
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.05,
+        lambda_reg=0.05,
+    )
+    model = JepaLlamaLM(cfg, jcfg)
+    with torch.no_grad():
+        model.jepa_head.foresight_gate.fill_(0.4)
+
+    x1 = torch.randint(0, 128, (4, 32))
+    out = model(x1, labels=x1, return_diagnostics=True)
+    assert torch.isfinite(out.loss)
+    # With sqrt(D) SNR scaling in flow_matching_loss, initial velocity MSE should be O(1.0), not collapsed 0.23
+    assert float(out.jepa_loss.item()) > 0.5
+    out.loss.backward()
+
+    model.eval()
+    x2 = x1.clone()
+    x2[:, 16:] = (x2[:, 16:] + 1) % 128
+    with torch.no_grad():
+        l1 = model(x1).logits
+        l2 = model(x2).logits
+    assert torch.allclose(l1[:, :16, :], l2[:, :16, :], atol=1e-5)
+
+
 def test_isoflop_smoke_bakeoff_all_variants():
     rows = run_bakeoff(
         preset="tiny",

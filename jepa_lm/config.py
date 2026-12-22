@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-JepaObjective = Literal["none", "mse", "cosine", "mop", "energy", "flow", "salt"]
+JepaObjective = Literal["none", "mse", "cosine", "infonce", "mop", "energy", "flow", "salt"]
 JepaRegularizer = Literal["none", "sigreg", "visreg", "sadl", "sadl_visreg", "sacreg"]
+JepaTargetMode = Literal["mid_chunk", "last_chunk", "delta_h", "future_embed", "future_embed_beyond"]
 
 
 @dataclass
@@ -89,8 +90,22 @@ class JepaConfig:
     jepa_layer: int | None = None
     # Chunk horizon K: predict mean latent of next K tokens from current chunk boundary
     chunk_size: int = 4
-    # Dimension of predictor/projector space (None -> model hidden_size)
+    # Dimension of predictor/projector space (None -> round(hidden_size * proj_dim_mult))
     proj_dim: int | None = None
+    proj_dim_mult: float = 1.0
+    # Target construction mode:
+    # - mid_chunk: mean(h_mid[t+1..t+K])
+    # - last_chunk: Cross-Depth Semantic JEPA -> mid-layer predicts detached final-layer mean(h_last[t+1..t+K])!
+    # - delta_h: mean(h_mid[t+1..t+K]) - h_mid[t] (kills identity-copy shortcut)
+    # - future_embed: fixed order-preserving VSA binding of pure future token embeddings t+1..t+K
+    # - future_embed_beyond: fixed order-preserving VSA binding of strictly beyond-NTP embeddings t+2..t+K+1
+    target_mode: JepaTargetMode = "mid_chunk"
+    # Curriculum warmup fraction for lambda_jepa (0.0 -> full lambda_jepa over first frac of steps)
+    jepa_warmup_frac: float = 0.0
+    # Dense sliding-window lookahead (supervise all T-K positions instead of only chunk boundaries)
+    dense_lookahead: bool = False
+    # Predictive-residual foresight skip: inject strictly-causal JEPA future prediction back into backbone
+    use_foresight_skip: bool = False
     # Objective weights
     lambda_ntp: float = 1.0
     lambda_jepa: float = 0.5

@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-005",
+  "run_name": "sacreg_backbone_anisotropy_breaker_30m_4m",
+  "date_utc": "2026-12-22T02:17:01Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 CE & SACReg"
+  },
+  "model_summary": {
+    "architecture": "SmolLM2-30M + pre-RMSNorm mid-layer SACReg (ar_sacreg_only, 0 extra params) vs vanilla AR",
+    "params": 31463808,
+    "kv_cache_mb_per_1k_bf16": 3.906
+  },
+  "compute_accounting": {
+    "steps": 2000,
+    "step_flop_overhead_vs_ar": 1.0,
+    "total_active_flops": 811909251072000.0,
+    "tokens_seen": 4096000,
+    "wall_clock_sec": 107.69,
+    "train_tokens_per_sec": 38037
+  },
+  "metrics": {
+    "headline": "IsoScore 0.065->0.215 | Top1 12.2%->3.2% | Beats AR by -28.4 PPL (5.807 vs 5.889) | 0 extra params",
+    "val_ntp_loss": 5.8075,
+    "val_ppl": 332.78,
+    "val_ntp_int4": 5.8105,
+    "int4_ntp_delta": 0.003,
+    "ar_baseline_val_ntp_loss": 5.8895,
+    "ar_baseline_val_ppl": 361.21,
+    "ar_baseline_int4_ntp_delta": 0.0066,
+    "ar_baseline_isoscore": 0.0652,
+    "ar_baseline_top1_energy_frac": 0.1224
+  },
+  "tier0_health": {
+    "layer_measured": 5,
+    "backbone_rankme_ratio": 0.6582,
+    "backbone_alpha_req": 1.6668,
+    "backbone_top1_energy_frac": 0.0323,
+    "backbone_isoscore": 0.2145,
+    "backbone_sigreg": 0.0758,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --variants ar_baseline ar_sacreg_only --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2000 --val-every 500 --batch-size 8 --seq-len 256 --lr 6e-4 --eval-batches 16 --device mps --out-dir runs/exp001f_crossdepth_30m_2k",
+  "notes": "Passes every EXP-005 gate and refutes the hypothesis that mid-layer isotropy degrades LM perplexity: pre-RMSNorm SACReg at L5 raises IsoScore 3.3x (0.065 -> 0.215), cuts top-1 outlier energy 3.8x (12.2% -> 3.2%), halves INT4 weight PTQ degradation (+0.0066 -> +0.0030), and lowers Val PPL by -28.4 points at 0 extra params and 1.00x FLOPs. Critical lesson: SACReg MUST be applied pre-RMSNorm (applying post-RMSNorm fights the unit-norm sphere and triggers single-channel explosion)."
+}

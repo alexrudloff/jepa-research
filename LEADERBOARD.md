@@ -11,6 +11,13 @@
 | `EXP-000a` | `stage1_lossless_chunk_ae_k4_visreg` | text | 17.3M | 4.1M | — | BF16 99.85% tok / 99.40% chunk · INT4 99.84% tok / 99.37% chunk (44.6s!) | — | 84.2% | 0.5580 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
 | `EXP-000b` | `bakeoff_30m_flow_sadl_visreg_vs_ar_500s` | text | 32.6M | 1.0M | 6.599 / 734.19 | 1.01x FLOPs · 0 PRED_COLLAPSE (MSE/SALT collapsed!) · ValNTP 6.599 vs AR 6.587 | 3.91 | 17.1% | 0.0161 | 2 | **mixed** | Apple Silicon MPS (128 GB UMA) |
 | `EXP-000c` | `stage2_hc_jepa_30m_k4_flow_500s` | text | 27.4M | 1.0M | 7.269 / 1434.65 | 3.76x smaller KV · 1.81x less INT4 BW · 0 PRED/DIM collapse · ValNTP 7.269 (1M tok) | 1.04 | 15.4% | 0.0007 | 1 | **mixed** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-001` | `crossdepth_infonce_k2_30m_12m_vs_ar_and_sacreg` | text | 31.7M | 12.2M | 5.341 / 208.83 | Beats AR (-9.9 PPL) & SACReg (-6.8 PPL) · 16.7% fewer tok to AR parity · ExactCopy 57.5% vs 27.5% | 3.91 | 85.0% | 0.4438 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-002` | `hc_jepa_k4_30m_244pflops_10k_steps` | text | 32.6M | 20.6M | 5.540 / 254.75 | 2.97x smaller KV · 1.63x less INT4 BW · 1.67x fewer FLOPs/tok · ValNTP 5.540 vs AR slice4 5.378 | 1.31 | 94.0% | 0.6791 | 1 | **mixed** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-005` | `sacreg_backbone_anisotropy_breaker_30m_4m` | text | 31.5M | 4.1M | 5.808 / 332.78 | IsoScore 0.065->0.215 · Top1 12.2%->3.2% · Beats AR by -28.4 PPL (5.807 vs 5.889) · 0 extra params | 3.91 | 65.8% | 0.2145 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-006` | `multiepoch_500k_8ep_infonce_jepa_vs_ar_and_sacreg` | text | 31.6M | 4.1M | 6.503 / 666.87 | Peak ValNTP 6.357 (576.7 PPL) beats AR (6.396 / 599.6) & SACReg (6.361 / 578.9) on 500K-tok 8-epoch slice | 3.91 | 86.3% | 0.4074 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-009a` | `smollm2_135m_from_scratch_crossdepth_infonce_k2_2m` | text | 135.0M | 2.0M | 6.138 / 462.95 | 135M scale-up: -83.0 PPL vs vanilla SmolLM2-135M AR (463.0 vs 546.0) · 11.8x larger gain than 30M | 21.97 | 76.4% | 0.2611 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-009b` | `smollm2_135m_continued_crossdepth_infonce_vs_official` | text | 135.0M | 1.0M | 2.936 / 18.84 | Beats official SmolLM2-135M & AR cont on BF16+INT4 PPL (18.84/24.74) & 3.4x L20 RankMe; +SACReg: MQAR +15pp, Entity +10pp | 21.97 | 44.1% | 0.0003 | 2 | **supported** | Apple Silicon MPS (128 GB UMA) |
+| `EXP-009c` | `smollm2_135m_from_scratch_crossdepth_infonce_k2_5m` | text | 135.0M | 5.1M | 5.712 / 302.53 | 135M 5/5 sweep: -58.8 PPL vs SmolLM2-135M AR (302.5 vs 361.4) & beats SACReg (307.4) · ~1.56x token/FLOP efficiency | 21.97 | 82.9% | 0.3715 | 0 | **supported** | Apple Silicon MPS (128 GB UMA) |
 
 ## 2. Open Distributed Work Queue (`experiments/queue.json`)
 
@@ -18,15 +25,15 @@ Agents and human contributors: pick any `open` unit below, follow [CONTRIBUTING_
 
 | ID | Priority | Modality | Hardware Tier | Est. Time | Status | Title |
 | :--- | :---: | :---: | :--- | :---: | :---: | :--- |
-| `EXP-001` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-35 min | `open` | 30M Real FineWeb-Edu IsoFLOP Bake-Off (2,000–5,000 steps / 4M–10M tokens) |
-| `EXP-002` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 20-40 min | `open` | HC-JEPA (K=4) vs Vanilla AR 30M Multi-Million-Token IsoFLOP & Throughput Race |
+| `EXP-001` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-35 min | `completed` | 30M Real FineWeb-Edu IsoFLOP Bake-Off (2,000–6,000 steps / 4M–12.3M tokens) |
+| `EXP-002` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 20-40 min | `in_progress` | HC-JEPA (K=4) vs Vanilla AR 30M Multi-Million-Token IsoFLOP & Throughput Race |
 | `EXP-003` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 5-15 min | `open` | Stage-1 LosslessChunkAE K=8 Scaling & Code/JSON/Number Reconstruction Audit |
 | `EXP-004` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 20 min | `open` | Small-Batch Anti-Collapse Stress Test (B in {4, 8, 16, 32, 64}): SIGReg vs VISReg vs SADL vs SACReg |
-| `EXP-005` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-30 min | `open` | Backbone Anisotropy Breaker: Eliminating SmolLM2's 98.9% Top-1 Outlier Axis |
-| `EXP-006` | P1 | text | `single_gpu_24gb_or_spark` | 1-2 hours | `open` | Multi-Epoch Overfitting Resistance & Data-Efficiency Curve (SmolLM2-135M Mix, 1-16 Epochs) |
+| `EXP-005` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-30 min | `completed` | Backbone Anisotropy Breaker: Eliminating SmolLM2's 98.9% Top-1 Outlier Axis |
+| `EXP-006` | P1 | text | `single_gpu_24gb_or_spark` | 1-2 hours | `completed` | Multi-Epoch Overfitting Resistance & Data-Efficiency Curve (SmolLM2-135M Mix, 1-16 Epochs) |
 | `EXP-007` | P1 | text | `single_gpu_24gb_or_spark` | 1-3 hours | `open` | Anchored Step-HC-JEPA: Killing Rollout Drift & Depth Inversion on ProntoQA / ProsQA / GSM8K |
 | `EXP-008` | P1 | text | `single_gpu_24gb_or_spark` | 1 hour (eval) / multi-day (train) | `open` | Exact-Data Trajectory Clone Benchmark: allenai/olmicro-275m-base Checkpoints (1B, 5B, 10B tokens) |
-| `EXP-009` | P2 | text | `prosumer_80gb_or_spark_cluster` | days | `open` | SmolLM2-135M Full Clone Run (50B-100B tokens vs 2T-token AR Original) |
+| `EXP-009` | P2 | text | `prosumer_80gb_or_spark_cluster` | days | `in_progress` | SmolLM2-135M Full Clone Run (50B-100B tokens vs 2T-token AR Original) |
 | `EXP-010` | P1 | audio | `apple_silicon_16gb_or_single_gpu_16gb` | 1-2 hours | `open` | Soundwave Audio-RAE Baseline: Raw-Waveform WavJEPA + Vocos / Flow-Matching Reconstruction |
 | `EXP-011` | P2 | image | `single_gpu_16gb_or_apple_silicon_32gb` | 2-4 hours | `open` | Image-Gen Consumer Benchmark: RAEv2 + MF-RAE 1-Step Flow under MLX INT4 / W4A4 |
 | `EXP-012` | P2 | trimodal | `single_gpu_24gb_or_apple_silicon_32gb` | 2-4 hours | `open` | Tri-Modal Platonic Alignment Bridge (Text + Soundwaves + Images) with MM-LeJEPA Correlated Gaussian |

@@ -31,8 +31,10 @@ from jepa_lm.losses import (
     cosine_jepa_loss,
     energy_score_loss,
     flow_matching_loss,
+    infonce_jepa_loss,
     mop_wta_loss,
     mse_jepa_loss,
+    sacreg_loss,
     sadl_loss,
     visreg_loss,
 )
@@ -62,11 +64,13 @@ class HCJepaConfig:
     rope_theta: float = 100000.0
     rms_norm_eps: float = 1e-5
     # Distributional chunk-latent predictor objective
-    chunk_objective: Literal["flow", "mop", "energy", "cosine", "mse"] = "flow"
+    chunk_objective: Literal["flow", "infonce", "mop", "energy", "cosine", "mse"] = "flow"
     lambda_ntp: float = 1.0
     lambda_jepa: float = 0.5
     lambda_reg: float = 0.05
     lambda_sadl: float = 0.1
+    use_sacreg: bool = False
+    lambda_sacreg: float = 0.05
     mop_heads: int = 4
     energy_samples: int = 4
     num_slices: int = 128
@@ -257,15 +261,22 @@ class HCJepaLM(nn.Module):
                 p.requires_grad_(False)
 
         # Core Semantic Backbone (runs at L / K chunk rate!)
+        # Combines frozen lossless Stage-1 chunk latent with a trainable semantic chunk encoder
+        # so the core learns language semantics while frozen Stage-1 latents stay collapse-proof SALT targets!
         core_cfg = cfg.core_model_config()
         self.chunk_in_proj = nn.Linear(cfg.chunk_dim, cfg.core_dim, bias=False)
+        self.chunk_sem_enc = nn.Sequential(
+            nn.Linear(cfg.chunk_size * cfg.local_dim, cfg.core_dim, bias=False),
+            nn.SiLU(),
+            nn.Linear(cfg.core_dim, cfg.core_dim, bias=False),
+        )
         self.core_layers = nn.ModuleList([TransformerBlock(core_cfg) for _ in range(cfg.core_layers)])
         self.core_norm = RMSNorm(cfg.core_dim, eps=cfg.rms_norm_eps)
 
         # Distributional Next-Chunk Latent Predictor Head (c_hat_{j+1})
         self.core_to_chunk_ctx = nn.Linear(cfg.core_dim, cfg.chunk_dim, bias=False)
         obj = cfg.chunk_objective
-        if obj in ("cosine", "mse"):
+        if obj in ("cosine", "mse", "infonce"):
             self.chunk_predictor = nn.Sequential(
                 nn.Linear(cfg.chunk_dim, cfg.chunk_dim * 2, bias=False),
                 nn.SiLU(),
@@ -292,9 +303,11 @@ class HCJepaLM(nn.Module):
             )
 
         # Tiny Residual Local Token Decoder (exact token logits with residual token bypass!)
+        # Per-slot plan unpackers map u_core[j] -> K distinct slot plans (zero extra KV cache!)
         local_cfg = cfg.local_model_config()
         self.local_embed = nn.Embedding(cfg.vocab_size, cfg.local_dim)
-        self.plan_cond_proj = nn.Linear(cfg.core_dim, cfg.local_dim, bias=False)
+        self.plan_cond_proj = nn.Linear(cfg.core_dim, cfg.chunk_size * cfg.local_dim, bias=False)
+        self.plan_out_proj = nn.Linear(cfg.core_dim, cfg.chunk_size * cfg.local_dim, bias=False)
         self.local_slot_emb = nn.Parameter(torch.randn(1, cfg.chunk_size, cfg.local_dim) * 0.02)
         self.local_layers = nn.ModuleList([TransformerBlock(local_cfg) for _ in range(cfg.local_layers)])
         self.local_norm = RMSNorm(cfg.local_dim, eps=cfg.rms_norm_eps)
@@ -337,14 +350,63 @@ class HCJepaLM(nn.Module):
     def inference_weight_bytes_per_token(self, bytes_per_param: float = 0.5) -> float:
         """Consumer memory-bandwidth metric: effective model bytes read from RAM per emitted token!
 
-        Core backbone streams ONCE every K tokens (amortized by Kx); tiny local decoder runs every token.
-        Default bytes_per_param=0.5 corresponds to INT4 (4-bit) weights.
+        Core backbone + per-slot plan unpackers stream ONCE every K tokens (amortized by Kx);
+        tiny local decoder runs every token. Default bytes_per_param=0.5 corresponds to INT4 (4-bit).
         """
-        core_params = sum(p.numel() for p in self.core_layers.parameters()) + sum(
-            p.numel() for p in self.chunk_predictor.parameters()
+        core_params = (
+            sum(p.numel() for p in self.chunk_in_proj.parameters())
+            + sum(p.numel() for p in self.chunk_sem_enc.parameters())
+            + sum(p.numel() for p in self.core_layers.parameters())
+            + sum(p.numel() for p in self.chunk_predictor.parameters())
+            + sum(p.numel() for p in self.plan_cond_proj.parameters())
+            + sum(p.numel() for p in self.plan_out_proj.parameters())
         )
         local_params = sum(p.numel() for p in self.local_layers.parameters()) + self.cfg.vocab_size * self.cfg.local_dim
         return (core_params / float(self.cfg.chunk_size) + local_params) * bytes_per_param
+
+    def estimate_step_flops(self, batch_size: int, seq_len: int) -> float:
+        """Estimate active training FLOPs per forward+backward step (strictly comparable to JepaLlamaLM).
+
+        Accounts for:
+          - Stage-1 chunk_ae forward-only encoder pass (2 * N_enc * C)
+          - Chunk-rate core backbone + plan unpackers at length C = seq_len // K (6 * N * C + attn)
+          - Distributional chunk predictor head at length C
+          - Full-token tiny local decoder + local lm_head at length L_loc = (C - 1) * K
+        """
+        c = self.cfg
+        n_c = max(seq_len // c.chunk_size, 2)
+        c_len = float(n_c - 1)
+        l_len = float((n_c - 1) * c.chunk_size)
+        b = float(batch_size)
+
+        # 1. Frozen chunk_ae encoder (forward-only = 2 * N * chunks)
+        ae_enc_params = sum(p.numel() for p in self.chunk_ae.enc_mlp.parameters())
+        ae_flops = 2.0 * float(ae_enc_params) * b * float(n_c)
+
+        # 2. Core backbone + chunk projections (runs at chunk rate c_len!)
+        core_params = (
+            sum(p.numel() for p in self.chunk_in_proj.parameters())
+            + sum(p.numel() for p in self.chunk_sem_enc.parameters())
+            + sum(p.numel() for p in self.core_layers.parameters())
+            + sum(p.numel() for p in self.core_to_chunk_ctx.parameters())
+            + sum(p.numel() for p in self.plan_cond_proj.parameters())
+            + sum(p.numel() for p in self.plan_out_proj.parameters())
+        )
+        core_attn = 12.0 * float(c.core_layers) * b * (c_len**2) * float(c.core_dim)
+        core_flops = 6.0 * float(core_params) * b * c_len + core_attn
+
+        # 3. Distributional chunk predictor head (at chunk rate c_len)
+        pred_params = sum(p.numel() for p in self.chunk_predictor.parameters())
+        mult = float(c.energy_samples) if c.chunk_objective == "energy" else 1.0
+        pred_flops = 6.0 * float(pred_params) * b * c_len * mult
+
+        # 4. Local residual token decoder + local lm_head (at token rate l_len)
+        local_non_emb = sum(p.numel() for p in self.local_layers.parameters())
+        local_lm_head = c.vocab_size * c.local_dim
+        local_attn = 12.0 * float(c.local_layers) * b * (l_len**2) * float(c.local_dim)
+        local_flops = 6.0 * float(local_non_emb + local_lm_head) * b * l_len + local_attn
+
+        return ae_flops + core_flops + pred_flops + local_flops
 
     def forward(self, input_ids: torch.Tensor) -> dict[str, torch.Tensor]:
         """Strictly causal chunk-rate JEPA + exact residual token prediction in one forward pass.
@@ -375,20 +437,28 @@ class HCJepaLM(nn.Module):
         c_tgt = c_latents[:, 1:, :].detach()  # (B, C-1, dc): target chunks 1 .. C-1
 
         # 2. Core Semantic Backbone at chunk rate (sequence length = C - 1 = L/K - 1!)
-        x_core = self.chunk_in_proj(c_in)
+        # Residual trainable semantic chunk encoder + frozen lossless chunk latent
+        in_tok_emb = self.local_embed(chunks[:, :-1, :]).reshape(b, n_c - 1, k * self.cfg.local_dim)
+        x_core = self.chunk_in_proj(c_in) + self.chunk_sem_enc(in_tok_emb)
         c_len = x_core.shape[1]
         cos_c, sin_c = _build_rope_cache(
             c_len, self.cfg.core_dim // self.cfg.core_heads, self.cfg.rope_theta, x_core.device, x_core.dtype
         )
-        for blk in self.core_layers:
+        h_core_mid = x_core
+        mid_idx = max(1, (2 * len(self.core_layers)) // 3)
+        for idx, blk in enumerate(self.core_layers, start=1):
             x_core = blk(x_core, cos_c, sin_c)
+            if idx == mid_idx:
+                h_core_mid = x_core
+        h_core_pre_norm = x_core  # Pre-RMSNorm backbone state (safe for SACReg!)
         u_core = self.core_norm(x_core)  # (B, C-1, core_dim)
 
-        # 3. Distributional Next-Chunk JEPA Loss + SADL + VISReg (run in exact FP32 for stability + MPS safety)
+        # 3. Distributional Next-Chunk JEPA Loss + SADL + VISReg/SACReg (exact FP32)
         with torch.autocast(device_type=u_core.device.type, enabled=False):
             z_ctx = self.core_to_chunk_ctx(u_core.float()).reshape(-1, self.cfg.chunk_dim)  # (N, dc)
             z_tgt = c_tgt.float().reshape(-1, self.cfg.chunk_dim)  # (N, dc)
-            u_flat = u_core.float().reshape(-1, self.cfg.core_dim)
+            u_flat = h_core_pre_norm.float().reshape(-1, self.cfg.core_dim)
+            h_mid_flat = h_core_mid.float().reshape(-1, self.cfg.core_dim)
 
             obj = self.cfg.chunk_objective
             if obj == "mse":
@@ -397,6 +467,9 @@ class HCJepaLM(nn.Module):
             elif obj == "cosine":
                 z_pred = self.chunk_predictor(z_ctx)
                 jepa_loss = cosine_jepa_loss(z_pred, z_tgt)
+            elif obj == "infonce":
+                z_pred = self.chunk_predictor(z_ctx)
+                jepa_loss = infonce_jepa_loss(z_pred, z_tgt, temp=0.07, max_pairs=512, symmetric=True)
             elif obj == "mop":
                 heads = self.chunk_predictor(z_ctx).view(-1, self.cfg.mop_heads, self.cfg.chunk_dim)
                 jepa_loss, z_pred = mop_wta_loss(heads, z_tgt)
@@ -415,10 +488,15 @@ class HCJepaLM(nn.Module):
             else:
                 raise ValueError(f"Unsupported chunk_objective: {obj}")
 
-            reg_loss = 0.5 * (
-                visreg_loss(z_ctx, num_slices=self.cfg.num_slices)
-                + visreg_loss(z_pred, num_slices=self.cfg.num_slices)
-            )
+            # Apply SACReg strictly on pre-RMSNorm core states h_mid_flat + unnormalized z_ctx
+            # (NEVER on unit-sphere Flow z_pred which has per-dim std=1/sqrt(D) and fights target_var=1.0!)
+            if self.cfg.use_sacreg:
+                reg_loss = sacreg_loss(h_mid_flat) + 0.25 * sacreg_loss(z_ctx)
+            else:
+                reg_loss = 0.5 * (
+                    visreg_loss(z_ctx, num_slices=self.cfg.num_slices)
+                    + visreg_loss(z_pred, num_slices=self.cfg.num_slices)
+                )
             sadl_l = sadl_loss(u_flat, z_ctx)
 
         # 4. Tiny Residual Local Token Decoder predicting tokens K .. C*K-1
@@ -428,9 +506,9 @@ class HCJepaLM(nn.Module):
         local_targets = trimmed_ids[:, k:]  # length (C-1)*K: all tokens of chunks 1 .. C-1
         l_len = local_in_ids.shape[1]
 
-        plan_proj = self.plan_cond_proj(u_core)  # (B, C-1, local_dim)
-        # Broadcast plan u_j across the K token slots of chunk j+1 + intra-chunk slot embedding
-        plan_tokens = (plan_proj.unsqueeze(2) + self.local_slot_emb.unsqueeze(1)).reshape(b, l_len, self.cfg.local_dim)
+        # Per-slot plan unpacking: each of the K slots in chunk j+1 receives its own slot-specific plan!
+        plan_in = self.plan_cond_proj(u_core).view(b, c_len, k, self.cfg.local_dim)
+        plan_tokens = (plan_in + self.local_slot_emb.unsqueeze(1)).reshape(b, l_len, self.cfg.local_dim)
         x_loc = self.local_embed(local_in_ids) + plan_tokens
 
         cos_l, sin_l = _build_rope_cache(
@@ -438,9 +516,11 @@ class HCJepaLM(nn.Module):
         )
         for blk in self.local_layers:
             x_loc = blk(x_loc, cos_l, sin_l)
-        logits = self.local_lm_head(self.local_norm(x_loc))
+        # Residual plan skip straight into final local norm so deep semantic plan reaches logits cleanly
+        plan_skip = self.plan_out_proj(u_core).view(b, c_len, k, self.cfg.local_dim).reshape(b, l_len, self.cfg.local_dim)
+        logits = self.local_lm_head(self.local_norm(x_loc + plan_skip))
 
-        ntp_loss = F.cross_entropy(logits.reshape(-1, self.cfg.vocab_size), local_targets.reshape(-1))
+        ntp_loss = F.cross_entropy(logits.reshape(-1, self.cfg.vocab_size).float(), local_targets.reshape(-1))
         total_loss = (
             self.cfg.lambda_ntp * ntp_loss
             + self.cfg.lambda_jepa * jepa_loss
@@ -455,7 +535,7 @@ class HCJepaLM(nn.Module):
             "reg_loss": reg_loss,
             "sadl_loss": sadl_l,
             "logits": logits,
-            "u_core": u_flat.detach(),
+            "u_core": h_mid_flat.detach(),
             "z_ctx": z_ctx.detach(),
             "z_pred": z_pred.detach(),
             "z_tgt": z_tgt.detach(),

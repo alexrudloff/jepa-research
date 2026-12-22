@@ -39,20 +39,213 @@ from evals.diagnostics import (
 from jepa_lm.config import JepaConfig, ModelConfig
 from jepa_lm.data import MemmapTokenDataset, SyntheticBranchingCorpus
 from jepa_lm.model import JepaLlamaLM
+from jepa_lm.quant import int4_quantized_weights
 
 
 BAKEOFF_VARIANTS: dict[str, JepaConfig] = {
     "ar_baseline": JepaConfig(objective="none", regularizer="none"),
+    "ar_sacreg_only": JepaConfig(objective="none", regularizer="sacreg", lambda_reg=0.05),
     "jepa_mse_control": JepaConfig(objective="mse", regularizer="none", lambda_jepa=0.5),
     "jepa_cosine_sadl": JepaConfig(objective="cosine", regularizer="sadl", lambda_jepa=0.5, lambda_sadl=0.1),
     "jepa_mop_sadl_visreg": JepaConfig(
-        objective="mop", regularizer="sadl_visreg", lambda_jepa=0.5, lambda_reg=0.05, lambda_sadl=0.1, mop_heads=4
+        objective="mop", regularizer="sadl_visreg", lambda_jepa=0.25, lambda_reg=0.05, lambda_sadl=0.1, mop_heads=4
     ),
     "jepa_energy_sadl_visreg": JepaConfig(
         objective="energy", regularizer="sadl_visreg", lambda_jepa=0.25, lambda_reg=0.05, lambda_sadl=0.1, energy_samples=4
     ),
     "jepa_flow_sadl_visreg": JepaConfig(
-        objective="flow", regularizer="sadl_visreg", lambda_jepa=0.5, lambda_reg=0.05, lambda_sadl=0.1
+        objective="flow", regularizer="sadl_visreg", lambda_jepa=0.25, lambda_reg=0.05, lambda_sadl=0.1
+    ),
+    "jepa_flow_sadl_visreg_l01": JepaConfig(
+        objective="flow", regularizer="sadl_visreg", lambda_jepa=0.10, lambda_reg=0.05, lambda_sadl=0.1
+    ),
+    "jepa_flow_sacreg": JepaConfig(
+        objective="flow", regularizer="sacreg", lambda_jepa=0.10, lambda_reg=0.05, lambda_sadl=0.05
+    ),
+    "jepa_mop_sacreg": JepaConfig(
+        objective="mop", regularizer="sacreg", lambda_jepa=0.10, lambda_reg=0.05, lambda_sadl=0.05, mop_heads=4
+    ),
+    "jepa_flow_sacreg_dense": JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        lambda_jepa=0.10,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_flow_sacreg_foresight": JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.10,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_mop_sacreg_foresight": JepaConfig(
+        objective="mop",
+        regularizer="sacreg",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.10,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+        mop_heads=4,
+    ),
+    "jepa_flow_snr_sacreg": JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        target_mode="mid_chunk",
+        lambda_jepa=0.05,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_flow_delta_h": JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        target_mode="delta_h",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        lambda_jepa=0.05,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_flow_fut_embed": JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        target_mode="future_embed",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        lambda_jepa=0.05,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_flow_fut_beyond_foresight": JepaConfig(
+        objective="flow",
+        regularizer="sacreg",
+        target_mode="future_embed_beyond",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.05,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_mop_fut_beyond_foresight": JepaConfig(
+        objective="mop",
+        regularizer="sacreg",
+        target_mode="future_embed_beyond",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.10,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+        mop_heads=4,
+    ),
+    "jepa_infonce_mid_sacreg": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="mid_chunk",
+        proj_dim_mult=0.5,
+        dense_lookahead=False,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_infonce_fut_embed": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="future_embed",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_infonce_fut_beyond": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="future_embed_beyond",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_infonce_fut_beyond_foresight": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="future_embed_beyond",
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_crossdepth_infonce": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        proj_dim_mult=0.5,
+        dense_lookahead=False,
+        jepa_warmup_frac=0.2,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_crossdepth_infonce_k2": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        chunk_size=2,
+        proj_dim_mult=0.5,
+        dense_lookahead=False,
+        jepa_warmup_frac=0.2,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
+    ),
+    "jepa_crossdepth_infonce_k2_cont": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        chunk_size=2,
+        proj_dim_mult=0.5,
+        dense_lookahead=False,
+        jepa_warmup_frac=0.25,
+        lambda_jepa=0.02,
+        lambda_reg=0.005,
+        lambda_sadl=0.02,
+    ),
+    "jepa_crossdepth_infonce_k2_pure": JepaConfig(
+        objective="infonce",
+        regularizer="none",
+        target_mode="last_chunk",
+        chunk_size=2,
+        proj_dim_mult=0.5,
+        dense_lookahead=False,
+        jepa_warmup_frac=0.25,
+        lambda_jepa=0.02,
+        lambda_reg=0.0,
+        lambda_sadl=0.0,
+    ),
+    "jepa_crossdepth_infonce_foresight": JepaConfig(
+        objective="infonce",
+        regularizer="sacreg",
+        target_mode="last_chunk",
+        chunk_size=2,
+        proj_dim_mult=0.5,
+        dense_lookahead=True,
+        use_foresight_skip=True,
+        jepa_warmup_frac=0.2,
+        lambda_jepa=0.02,
+        lambda_reg=0.05,
+        lambda_sadl=0.05,
     ),
     "jepa_salt": JepaConfig(objective="salt", regularizer="sadl", lambda_jepa=0.5, lambda_sadl=0.05),
 }
@@ -123,17 +316,30 @@ def evaluate_model(
     eval_batches: int,
     device: torch.device,
     seed: int = 999,
+    eval_int4: bool = True,
 ) -> dict[str, Any]:
     model.eval()
     rng = np.random.default_rng(seed)
     ntp_losses: list[float] = []
+    ntp_slice4_losses: list[float] = []
     jepa_losses: list[float] = []
     h_ctxs, z_ctxs, z_preds, z_tgts = [], [], [], []
+    use_amp = device.type in ("cuda", "mps")
 
     for _ in range(eval_batches):
         x = val_ds.sample_batch(batch_size, rng, device)
-        out = model(x, labels=x, return_diagnostics=True)
+        if use_amp:
+            with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
+                out = model(x, labels=x, return_diagnostics=True)
+        else:
+            out = model(x, labels=x, return_diagnostics=True)
         ntp_losses.append(float(out.ntp_loss.item()))
+        if x.shape[1] > 4:
+            l4 = out.logits[:, 3:-1, :].contiguous()
+            t4 = x[:, 4:].contiguous()
+            ntp_slice4_losses.append(
+                float(torch.nn.functional.cross_entropy(l4.view(-1, l4.size(-1)).float(), t4.view(-1)).item())
+            )
         jepa_losses.append(float(out.jepa_loss.item()))
         if "h_ctx" in out.diagnostics:
             h_ctxs.append(out.diagnostics["h_ctx"].cpu().float().numpy())
@@ -144,9 +350,29 @@ def evaluate_model(
     val_ntp = float(np.mean(ntp_losses))
     result: dict[str, Any] = {
         "val_ntp_loss": val_ntp,
+        "val_ntp_slice4": float(np.mean(ntp_slice4_losses)) if ntp_slice4_losses else val_ntp,
         "val_ppl": float(math.exp(min(val_ntp, 20.0))),
         "val_jepa_loss": float(np.mean(jepa_losses)),
     }
+    if model.jepa_head is not None and model.jepa_head.foresight_gate is not None:
+        result["foresight_gate_tanh"] = float(torch.tanh(model.jepa_head.foresight_gate).item())
+
+    if eval_int4:
+        rng_q = np.random.default_rng(seed)
+        q_losses: list[float] = []
+        with int4_quantized_weights(model, group_size=32):
+            for _ in range(eval_batches):
+                xq = val_ds.sample_batch(batch_size, rng_q, device)
+                if use_amp:
+                    with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
+                        oq = model(xq, labels=xq)
+                else:
+                    oq = model(xq, labels=xq)
+                q_losses.append(float(oq.ntp_loss.item()))
+        val_int4 = float(np.mean(q_losses))
+        result["val_ntp_int4"] = val_int4
+        result["val_ppl_int4"] = float(math.exp(min(val_int4, 20.0)))
+        result["int4_ntp_delta"] = val_int4 - val_ntp
 
     if h_ctxs:
         hc = np.concatenate(h_ctxs, axis=0)
@@ -162,9 +388,23 @@ def evaluate_model(
         result["rank_gap"] = backbone_projector_rank_gap(hc, zc)
     else:
         # Still measure backbone health for vanilla AR baseline at the same mid-layer!
-        x_probe = val_ds.sample_batch(batch_size, rng, device)
-        h_mid = model.encode_hidden(x_probe, layer=model.jepa_layer).reshape(-1, model.model_cfg.hidden_size)
-        report = run_tier0_health_check(h_mid.cpu().float().numpy(), seed=0)
+        rng_p = np.random.default_rng(seed)
+        h_list = []
+        for _ in range(min(eval_batches, 4)):
+            x_probe = val_ds.sample_batch(batch_size, rng_p, device)
+            h_list.append(
+                model.encode_hidden(x_probe, layer=model.jepa_layer)
+                .reshape(-1, model.model_cfg.hidden_size)
+                .cpu()
+                .float()
+                .numpy()
+            )
+        h_mid = np.concatenate(h_list, axis=0)
+        # Subsample to <=2048 rows for crisp Tier-0 geometry speed
+        if h_mid.shape[0] > 2048:
+            idx = np.linspace(0, h_mid.shape[0] - 1, 2048, dtype=int)
+            h_mid = h_mid[idx]
+        report = run_tier0_health_check(h_mid, seed=0)
         result["tier0_metrics"] = report.metrics
         result["tier0_alerts"] = report.alerts
 
@@ -182,9 +422,12 @@ def run_bakeoff(
     eval_batches: int = 4,
     train_bin: str | None = None,
     val_bin: str | None = None,
+    max_train_tokens: int | None = None,
     device_str: str = "auto",
     seed: int = 42,
     out_dir: str | None = None,
+    save_ckpts: bool = False,
+    val_every: int = 0,
 ) -> list[dict[str, Any]]:
     """Run strictly IsoFLOP-matched bake-off across selected JEPA variants vs vanilla AR."""
     device = select_device(device_str)
@@ -192,7 +435,7 @@ def run_bakeoff(
     selected = variants or list(BAKEOFF_VARIANTS.keys())
 
     if train_bin and val_bin:
-        train_ds: Any = MemmapTokenDataset(train_bin, seq_len=seq_len)
+        train_ds: Any = MemmapTokenDataset(train_bin, seq_len=seq_len, max_tokens=max_train_tokens)
         val_ds: Any = MemmapTokenDataset(val_bin, seq_len=seq_len)
     else:
         train_ds = SyntheticBranchingCorpus(vocab_size=model_cfg.vocab_size, num_tokens=150_000, seq_len=seq_len, seed=seed)
@@ -242,15 +485,21 @@ def run_bakeoff(
         t0 = time.perf_counter()
         model.train()
         last_losses: dict[str, float] = {}
+        val_curve: list[dict[str, float]] = []
+        best_val_ntp = float("inf")
         log_every = max(1, variant_steps // 4)
         for step_idx in range(variant_steps):
             x = train_ds.sample_batch(batch_size, rng, device)
             opt.zero_grad(set_to_none=True)
+            j_scale = 1.0
+            if jepa_cfg.jepa_warmup_frac > 0.0:
+                j_warm = max(1, int(round(variant_steps * jepa_cfg.jepa_warmup_frac)))
+                j_scale = min(1.0, float(step_idx + 1) / float(j_warm))
             if use_amp:
                 with torch.autocast(device_type=device.type, dtype=torch.bfloat16):
-                    out = model(x, labels=x)
+                    out = model(x, labels=x, jepa_weight_scale=j_scale)
             else:
-                out = model(x, labels=x)
+                out = model(x, labels=x, jepa_weight_scale=j_scale)
             out.loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
@@ -265,6 +514,21 @@ def run_bakeoff(
             if (step_idx + 1) % 50 == 0 and device.type == "mps":
                 torch.mps.empty_cache()
 
+            if val_every > 0 and (step_idx + 1) % val_every == 0 and (step_idx + 1) < variant_steps:
+                mid_ev = evaluate_model(model, val_ds, batch_size, eval_batches, device, eval_int4=False)
+                best_val_ntp = min(best_val_ntp, mid_ev["val_ntp_loss"])
+                val_curve.append({
+                    "step": float(step_idx + 1),
+                    "tokens": float((step_idx + 1) * batch_size * seq_len),
+                    "val_ntp_loss": mid_ev["val_ntp_loss"],
+                    "val_ntp_slice4": mid_ev["val_ntp_slice4"],
+                })
+                print(
+                    f"  -> [{name}] val@{step_idx + 1}: val_ntp={mid_ev['val_ntp_loss']:.4f} "
+                    f"(best={best_val_ntp:.4f})",
+                    flush=True,
+                )
+
             if (step_idx + 1) % log_every == 0 or step_idx + 1 == variant_steps:
                 dt = time.perf_counter() - t0
                 tps = ((step_idx + 1) * batch_size * seq_len) / max(dt, 1e-6)
@@ -278,11 +542,19 @@ def run_bakeoff(
 
         elapsed = time.perf_counter() - t0
         eval_res = evaluate_model(model, val_ds, batch_size, eval_batches, device)
+        best_val_ntp = min(best_val_ntp, eval_res["val_ntp_loss"])
+        if val_every > 0:
+            val_curve.append({
+                "step": float(variant_steps),
+                "tokens": float(variant_steps * batch_size * seq_len),
+                "val_ntp_loss": eval_res["val_ntp_loss"],
+                "val_ntp_slice4": eval_res["val_ntp_slice4"],
+            })
         row = {
             "variant": name,
             "preset": preset,
             "device": str(device),
-            "trainable_params": model.num_parameters(trainable_only=True),
+            "trainable_params": model.num_parameters(True),
             "steps_isoflop": variant_steps,
             "step_flop_overhead_vs_ar": step_flops / (iso_flop_budget / float(baseline_steps)),
             "total_active_flops": total_flops,
@@ -291,15 +563,32 @@ def run_bakeoff(
             "kv_cache_mb_per_1k_bf16": round(model.kv_cache_bytes_per_1k_tokens(2) / (1024**2), 3),
             **last_losses,
             "val_ntp_loss": eval_res["val_ntp_loss"],
+            "val_ntp_slice4": eval_res["val_ntp_slice4"],
+            "best_val_ntp_loss": best_val_ntp,
+            "post_peak_overfit_delta": eval_res["val_ntp_loss"] - best_val_ntp,
             "val_ppl": eval_res["val_ppl"],
+            "val_ntp_int4": eval_res.get("val_ntp_int4"),
+            "int4_ntp_delta": eval_res.get("int4_ntp_delta"),
             "val_jepa_loss": eval_res["val_jepa_loss"],
+            "foresight_gate_tanh": eval_res.get("foresight_gate_tanh"),
+            "val_curve": val_curve,
             "backbone_rankme_ratio": eval_res["tier0_metrics"]["backbone_rankme_ratio"],
+            "backbone_alpha_req": eval_res["tier0_metrics"]["backbone_alpha_req"],
+            "backbone_top1_energy_frac": eval_res["tier0_metrics"]["backbone_top1_energy_frac"],
             "backbone_isoscore": eval_res["tier0_metrics"]["backbone_isoscore"],
             "backbone_sigreg": eval_res["tier0_metrics"]["backbone_sigreg"],
+            "pred_over_target_rank_ratio": eval_res["tier0_metrics"].get("pred_over_target_rank_ratio"),
             "sadl_deficit": eval_res.get("sadl_diag", {}).get("sadl_log_hinge_deficit", 0.0),
             "alerts": eval_res["tier0_alerts"],
         }
         summaries.append(row)
+        if save_ckpts and out_dir:
+            ckpt_dir = Path(out_dir) / "checkpoints"
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            torch.save(
+                {"model_cfg": asdict(model_cfg), "jepa_cfg": asdict(jepa_cfg), "state_dict": model.state_dict()},
+                ckpt_dir / f"{name}.pt",
+            )
         del model, opt, sched
         if device.type == "mps":
             torch.mps.empty_cache()
@@ -316,15 +605,22 @@ def run_bakeoff(
 
 
 def _print_table(rows: list[dict[str, Any]]) -> None:
-    hdr = f"{'Variant':<26} {'Steps':>5} {'FLOPx':>6} {'ValNTP':>7} {'ValPPL':>8} {'RankMe%':>8} {'IsoScr':>7} {'SADL':>6} {'Alerts'}"
+    hdr = (
+        f"{'Variant':<26} {'Steps':>5} {'FLOPx':>6} {'ValNTP':>7} {'dINT4':>7} "
+        f"{'RankMe%':>8} {'IsoScr':>7} {'Top1%':>6} {'P/T':>5} {'Alerts'}"
+    )
     print(hdr)
     print("-" * len(hdr))
     for r in rows:
+        di4 = r.get("int4_ntp_delta")
+        di4_s = f"{di4:+.3f}" if di4 is not None else "   — "
+        pt = r.get("pred_over_target_rank_ratio")
+        pt_s = f"{pt:5.2f}" if pt is not None else "  —  "
         print(
             f"{r['variant']:<26} {r['steps_isoflop']:>5d} {r['step_flop_overhead_vs_ar']:>5.2f}x "
-            f"{r['val_ntp_loss']:>7.3f} {r['val_ppl']:>8.2f} "
+            f"{r['val_ntp_loss']:>7.3f} {di4_s:>7} "
             f"{100.0 * r['backbone_rankme_ratio']:>7.1f}% {r['backbone_isoscore']:>7.3f} "
-            f"{r['sadl_deficit']:>6.2f} {len(r['alerts'])}"
+            f"{100.0 * r['backbone_top1_energy_frac']:>5.1f}% {pt_s} {len(r['alerts'])}"
         )
 
 
@@ -338,9 +634,13 @@ def main() -> None:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--train-bin", type=str, default=None)
     p.add_argument("--val-bin", type=str, default=None)
+    p.add_argument("--max-train-tokens", type=int, default=None, help="Optional cap on train tokens (for multi-epoch tests)")
+    p.add_argument("--eval-batches", type=int, default=8)
     p.add_argument("--device", type=str, default="auto")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--out-dir", type=str, default=None)
+    p.add_argument("--save-ckpts", action="store_true")
+    p.add_argument("--val-every", type=int, default=0, help="Evaluate validation curve every N steps")
     args = p.parse_args()
 
     rows = run_bakeoff(
@@ -350,11 +650,15 @@ def main() -> None:
         batch_size=args.batch_size,
         seq_len=args.seq_len,
         lr=args.lr,
+        eval_batches=args.eval_batches,
         train_bin=args.train_bin,
         val_bin=args.val_bin,
+        max_train_tokens=args.max_train_tokens,
         device_str=args.device,
         seed=args.seed,
         out_dir=args.out_dir,
+        save_ckpts=args.save_ckpts,
+        val_every=args.val_every,
     )
     _print_table(rows)
 

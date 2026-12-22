@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-001",
+  "run_name": "crossdepth_infonce_k2_30m_12m_vs_ar_and_sacreg",
+  "date_utc": "2026-12-22T03:30:48Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 CE & JEPA head"
+  },
+  "model_summary": {
+    "architecture": "SP-JEPA-LM 30M (smollm2_30m + Cross-Depth InfoNCE L5->L8 K=2 + pre-RMSNorm SACReg; JEPA head discarded at inference -> 0 extra inference params)",
+    "params": 31685376,
+    "inference_params": 31463808,
+    "kv_cache_mb_per_1k_bf16": 3.906
+  },
+  "compute_accounting": {
+    "steps": 5980,
+    "baseline_ar_steps": 6000,
+    "step_flop_overhead_vs_ar": 1.0034,
+    "total_active_flops": 2435749317181440.0,
+    "tokens_seen": 12247040,
+    "wall_clock_sec": 351.0,
+    "train_tokens_per_sec": 34892
+  },
+  "metrics": {
+    "headline": "Beats AR (-9.9 PPL) & SACReg (-6.8 PPL) | 16.7% fewer tok to AR parity | ExactCopy 57.5% vs 27.5%",
+    "val_ntp_loss": 5.3415,
+    "val_ntp_slice4": 5.3308,
+    "val_ppl": 208.83,
+    "val_ntp_int4": 5.3496,
+    "int4_ntp_delta": 0.0081,
+    "ar_baseline_val_ntp_loss": 5.388,
+    "ar_baseline_val_ppl": 218.77,
+    "ar_baseline_val_ntp_int4": 5.3975,
+    "ar_sacreg_only_val_ntp_loss": 5.3734,
+    "ar_sacreg_only_val_ppl": 215.58,
+    "ar_sacreg_only_val_ntp_int4": 5.3879,
+    "jepa_val_at_5k_steps_10m_tok": 5.38,
+    "val_jepa_infonce_loss": 2.0057,
+    "exact_copy_acc": 0.575,
+    "ar_baseline_exact_copy_acc": 0.275,
+    "ar_sacreg_only_exact_copy_acc": 0.175,
+    "flipflop_acc": 0.575,
+    "entity_tracking_acc": 0.425,
+    "pred_over_target_rank_ratio": 0.4201,
+    "sadl_deficit": 0.0003
+  },
+  "tier0_health": {
+    "layer_measured": 5,
+    "backbone_rankme_ratio": 0.8502,
+    "backbone_alpha_req": 0.9881,
+    "backbone_top1_energy_frac": 0.0149,
+    "backbone_isoscore": 0.4438,
+    "backbone_sigreg": 0.0273,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --variants ar_baseline ar_sacreg_only jepa_crossdepth_infonce_k2 --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 6000 --val-every 1000 --batch-size 8 --seq-len 256 --lr 6e-4 --eval-batches 24 --device mps --save-ckpts --out-dir runs/exp001g_champ_30m_12m",
+  "notes": "Breakthrough 12.3M-token (2.44 PFLOPs) 30M IsoFLOP race after 6 systematic diagnostic iterations (fixing 384x Flow SNR scaling, unit-sphere SACReg conflict, causal past target contamination, and MPS unpinned non_blocking=True GC races). Cross-Depth Semantic InfoNCE JEPA (L5 predicting detached L8 future 2-token chunks + pre-RMSNorm SACReg + 20% warmup) crossed over ar_sacreg_only by 4.1M tokens and widened its lead at every 1K checkpoint (-0.014 -> -0.025 -> -0.038 -> -0.044 -> -0.0465 NLL vs AR; -0.0318 NLL vs ar_sacreg_only), beating AR's 12.3M-token PPL by 10.2M tokens (>16.7% fewer tokens), more than doubling Exact Copy (57.5% vs 27.5% AR / 17.5% SACReg), achieving lowest INT4 PPL (5.350) and zero alerts."
+}

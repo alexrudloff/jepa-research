@@ -68,3 +68,38 @@ def test_hc_jepa_all_objectives_backward_and_causality(chunk_objective):
         l2 = model(x2)["logits"]
     # Output index i predicts token (k + i). Chunk 3 ends at token 15 -> output index 15 - 4 = 11 (first 12 positions)
     assert torch.allclose(l1[:, :12, :], l2[:, :12, :], atol=1e-5)
+
+
+def test_hc_jepa_step_flops_lower_than_matched_ar_and_int4_quant_restores():
+    from jepa_lm.quant import int4_quantized_weights
+
+    ar = JepaLlamaLM(ModelConfig.smollm2_30m())
+    hc_cfg = HCJepaConfig(
+        vocab_size=49152,
+        chunk_size=4,
+        chunk_dim=256,
+        local_dim=256,
+        local_layers=2,
+        local_heads=4,
+        local_kv_heads=2,
+        core_dim=384,
+        core_layers=8,
+        core_heads=6,
+        core_kv_heads=2,
+        core_ffn=1024,
+    )
+    hc = HCJepaLM(hc_cfg)
+    ar_flops = ar.estimate_step_flops(batch_size=8, seq_len=256)
+    hc_flops = hc.estimate_step_flops(batch_size=8, seq_len=256)
+    assert ar_flops / hc_flops > 1.5, f"Expected >1.5x training FLOP savings, got {ar_flops / hc_flops:.2f}x"
+
+    # Verify group-32 INT4 quantization mutates weights inside context and restores exact bit-parity on exit
+    tiny = HCJepaLM(HCJepaConfig.tiny_debug(vocab_size=64, chunk_size=4))
+    orig_w = tiny.core_layers[0].attn.q_proj.weight.detach().clone()
+    with int4_quantized_weights(tiny, group_size=32) as n_q:
+        assert n_q > 0
+        q_w = tiny.core_layers[0].attn.q_proj.weight.detach().clone()
+        assert not torch.equal(orig_w, q_w)
+        assert (orig_w - q_w).abs().max().item() < 0.05
+    assert torch.equal(orig_w, tiny.core_layers[0].attn.q_proj.weight.detach())
+

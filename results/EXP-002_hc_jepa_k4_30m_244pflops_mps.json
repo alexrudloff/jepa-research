@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-002",
+  "run_name": "hc_jepa_k4_30m_244pflops_10k_steps",
+  "date_utc": "2026-12-22T03:48:56Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 CE & JEPA head"
+  },
+  "model_summary": {
+    "architecture": "HC-JEPA 30M (K=4, 10-layer chunk-rate core + trainable residual chunk_sem_enc + per-slot plan unpackers + 3-layer d=256 local residual decoder + frozen 99.85% Chunk-AE)",
+    "params": 32599168,
+    "total_params_including_frozen_ae": 49902208,
+    "kv_cache_mb_per_1k_bf16": 1.314,
+    "kv_cache_reduction_vs_ar": 2.97,
+    "int4_weight_mb_per_token": 9.219,
+    "int4_bandwidth_reduction_vs_ar": 1.63
+  },
+  "compute_accounting": {
+    "steps": 10036,
+    "train_flops_per_token_reduction_vs_ar": 1.673,
+    "total_active_flops": 2435795749863424.0,
+    "tokens_seen": 20553728,
+    "wall_clock_sec": 972.72,
+    "train_tokens_per_sec": 21130.2
+  },
+  "metrics": {
+    "headline": "2.97x smaller KV | 1.63x less INT4 BW | 1.67x fewer FLOPs/tok | ValNTP 5.540 vs AR slice4 5.378",
+    "val_ntp_loss": 5.5403,
+    "val_ppl": 254.75,
+    "val_ntp_int4": 5.5559,
+    "int4_ntp_delta": 0.0156,
+    "equal_token_step_6k_val_ntp": 5.6977,
+    "ar_baseline_slice4_val_ntp_same_flops": 5.378,
+    "val_jepa_flow_loss": 1.4482,
+    "pred_over_target_rank_ratio": 1.017,
+    "sadl_deficit": 11.7641
+  },
+  "tier0_health": {
+    "backbone_rankme_ratio": 0.9403,
+    "backbone_alpha_req": 0.4968,
+    "backbone_top1_energy_frac": 0.0185,
+    "backbone_isoscore": 0.6791,
+    "backbone_mean_rand_cos": 0.9826,
+    "backbone_sigreg": 2.1872,
+    "alerts": [
+      "NARROW_CONE: backbone_mean_rand_cos=0.983 > 0.5"
+    ]
+  },
+  "verdict": "mixed",
+  "command": "python -m jepa_lm.train_hc_jepa --chunk-ae runs/chunk_ae_k4/chunk_ae.pt --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --preset hc_30m --chunk-objective flow --core-layers 10 --local-layers 3 --lambda-jepa 0.05 --lambda-reg 0.01 --use-sacreg --steps 6000 --isoflop-ar-steps 6000 --batch-size 8 --seq-len 256 --lr 8e-4 --eval-batches 24 --device mps --out-dir runs/exp002f_hc_jepa_30m_244pflops",
+  "notes": "Strict 2.44-PFLOP IsoFLOP race matching EXP-001g after fixing pre-RMSNorm SACReg, 384x Flow SNR, per-slot plan unpackers, trainable chunk_sem_enc, and MPS non_blocking=True GC bug. Core ablation verified the L/4 core contributes -0.82 NLL over the local decoder alone, and K=4 (5.540 / 6.002 at 811T) beat K=2 (6.045 at 811T) and d_loc=384 (6.180 at 811T). Delivers 2.97x smaller KV cache and 1.63x less INT4 bandwidth with clean INT4 PTQ (+0.016), but still trails full-rate AR slice4 (5.378) by +0.162 NLL at short seq_len=256 due to intra-chunk bigram load on the d=256 local decoder."
+}
