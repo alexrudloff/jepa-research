@@ -231,6 +231,62 @@ def test_pyramid_jepa_allsacreg_w4a4_and_bitnet_ternary():
     assert abs(loss_unpacked - loss_orig) < 0.02
 
 
+def test_mla_sliding_window_and_lossless_jepa_mtp_speculative_decode():
+    """Verify MLA Latent-KV + 3:1 Sliding-Window KV compression + bit-exact lossless JEPA-MTP speculative decode."""
+    torch.manual_seed(11)
+    # 1. Verify massive KV-cache shrinkage at 1K and 4K context
+    base_cfg = ModelConfig.smollm2_30m()
+    base_m = JepaLlamaLM(base_cfg, JepaConfig(objective="none", regularizer="none"))
+
+    comp_cfg = ModelConfig.smollm2_30m()
+    comp_cfg.kv_latent_dim = 64
+    comp_cfg.sliding_window = 64
+    comp_cfg.global_layer_every = 4
+    comp_cfg.mtp_steps = 3
+    comp_m = JepaLlamaLM(comp_cfg, JepaConfig(objective="none", regularizer="none"))
+    assert base_m.kv_cache_bytes_for_ctx(4096) / comp_m.kv_cache_bytes_for_ctx(4096) >= 14.0
+
+    # 2. Verify forward + backward + physical KV cache shapes + BIT-EXACT speculative vs standard decode
+    #    Use prompt + generation spanning PAST sliding_window (W=16) so eviction + rollback are stress-tested!
+    for quant_mode in ("none", "ternary_a8"):
+        cfg = ModelConfig.tiny_debug(vocab_size=64)
+        cfg.quant_mode = quant_mode
+        cfg.kv_latent_dim = 32
+        cfg.sliding_window = 16
+        cfg.global_layer_every = 2
+        cfg.mtp_steps = 3
+        cfg.mtp_train_stride = 4
+        jcfg = JepaConfig(
+            objective="infonce",
+            regularizer="sacreg",
+            target_mode="last_chunk",
+            proj_dim_mult=0.5,
+            pyramid_taps=((0.25, 2), (0.5, 4), (0.75, 8)),
+            sacreg_all_layers=True,
+            lambda_jepa=0.02,
+            lambda_reg=0.05,
+        )
+        m = JepaLlamaLM(cfg, jcfg)
+        x = torch.randint(0, 64, (4, 40))
+        out = m(x, labels=x, return_diagnostics=True)
+        assert torch.isfinite(out.loss)
+        out.loss.backward()
+
+        # Check physical KV cache size & window cap on forward_with_cache
+        m.eval()
+        prompt = torch.randint(0, 64, (1, 14))
+        _, _, kv = m.forward_with_cache(prompt, past_kv=None, pos_offset=0, enforce_window=True)
+        assert len(kv) == cfg.num_hidden_layers
+        assert "c_kv" in kv[0] and kv[0]["c_kv"].shape == (1, 14, 32)
+
+        # Bit-exact parity between 1-token standard decode and 4-token MTP speculative decode PAST window W=16!
+        std_ids, std_stats = m.generate_standard(prompt, max_new_tokens=18)
+        spec_ids, spec_stats = m.generate_speculative(prompt, max_new_tokens=18)
+        assert torch.equal(std_ids, spec_ids), f"Speculative decode mismatch for quant_mode={quant_mode}!"
+        assert spec_stats["tokens_per_backbone_call"] >= 1.0
+        assert std_stats["generated_tokens"] == 18.0
+
+
 def test_isoflop_smoke_bakeoff_all_variants():
     rows = run_bakeoff(
         preset="tiny",

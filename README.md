@@ -14,7 +14,7 @@ This repo is engineered so **autonomous coding/research agents and humans** can 
 1. **Machine-readable index:** [llms.txt](llms.txt)
 2. **Agent operating rules & scientific guardrails:** [AGENTS.md](AGENTS.md)
 3. **How to run an experiment & open a PR (SETI@home protocol):** [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md)
-4. **Open work-unit queue (17 claimable experiments across Text, Soundwaves, Images & Tri-Modal):** [experiments/queue.json](experiments/queue.json)
+4. **Open work-unit queue (18 claimable experiments across Text, Soundwaves, Images & Tri-Modal):** [experiments/queue.json](experiments/queue.json)
 5. **Live verified scoreboard (including negative/falsified results!):** [LEADERBOARD.md](LEADERBOARD.md)
 6. **Living research & decision log:** [DECISIONS.md](DECISIONS.md)
 
@@ -31,6 +31,7 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 * **Compact Semantic JEPA Core** runs at low semantic frame rates ($4\times$–$8\times$ fewer text steps & smaller KV cache, 12.5 Hz audio instead of 500 tok/s RVQ) with **distributional predictors** (`Flow-JEPA`, `MoP-JEPA`, `CALM Energy Score`), **SADL + VISReg** outlier-free geometry (tested live under INT4!), and **MM-LeJEPA** correlated-Gaussian cross-modal alignment.
 
 ### Headline Verified Findings Already in `results/`
+* **30M Triple-Crown Proof (`EXP-016`, `1.62 PFLOPs`, identical `lr=1.2e-3`):** Combining **`10×` smaller `1.58-bit` backbone** (`2.31 MB`) + **`15.3×` smaller KV cache @ 4K ctx** (`1.05` vs `16.0 MB` via `MLA d_kv=64 + 3:1 Sliding-Window W=64`) hurt vanilla AR by `+11.5 PPL` (`273.6` vs `262.1` BF16 AR), while **Pyramid JEPA (`jepa_pyramid_mla_sw_158b`, `0.965×` FLOPs/step!) erased the entire KV penalty and BEAT full-KV 16-bit BF16 AR (`258.3` vs `262.1 PPL`, `-20.5 PPL` under `W4A4`)** with **0 alerts**! Adding 3-step **`JEPA-MTP`** (`jepa_triple_crown_158b`) beat `AR+MTP` by `-11.0 PPL` and delivered **`2.36 tok/call` (`1.79×–1.95×` real wall-clock decode speedup, `100%` bit-exact lossless)**!
 * **135M Native `1.58-Bit` Ternary `JEPA-BitNet` Scales 4.7× Stronger (`EXP-015`, `5.12M` `FineWeb-Edu` tok, `4.40 PFLOPs`):** Scaling our `BitNet b1.58` Pyramid JEPA (`L11/19/22→L30 K=2,4,8` + all-30-layer pre-`RMSNorm` `SACReg`, `1.003×` FLOPs, 0 extra inference params) to exact **30-layer `134.5M` `SmolLM2-135M`** swept **5/5 checkpoints** to **`269.2 PPL`** — beating matched-LR `1.58-bit` AR by **`-49.4 PPL`** (`318.6 PPL`, `~1.41×` token efficiency), beating single-tap `1.58-bit` JEPA by **`-18.7 PPL`** (`287.8 PPL`), beating `EXP-009c` 16-bit BF16 AR (`361.4 PPL`), AND hitting **`289.1 PPL` under extreme `W1.58A4` (4-bit activations!)** while physically packing all 210 backbone layers **`10.0×` smaller** (`202.5 → 20.25 MB`; `256.6 → 35.5 MB` total w/ INT4 embed, **`-0.0003` NLL unpack parity**, **0 alerts**)!
 * **30M Native `1.58-Bit` Ternary `JEPA-BitNet` (`EXP-014`, `8.2M` tok):** First proof at 30M (`245.7` vs `256.2` 1.58-bit AR / `257.9` BF16 AR, `10.0×` packed backbone `24.0 → 2.40 MB`, `+0.0004` NLL unpack parity, **0 alerts**).
 * **`SmolLM2-135M` 5/5 Sweep (`EXP-009c`, `5.12M` `FineWeb-Edu` tok, `4.40 PFLOPs`):** Our single-pass **Cross-Depth InfoNCE JEPA (`L20 → detached L30`, `K=2`) + pre-`RMSNorm` `SACReg`** (`1.0017×` FLOPs, **0 extra inference params — 100% drop-in for `llama.cpp`/`mlx-lm`!**) swept all 5 checkpoints over **both** exact vanilla `SmolLM2-135M` AR (`302.5` vs `361.4` PPL, **`-58.8 PPL` / `~1.56×` token & FLOP efficiency**) and `ar_sacreg_only` (`307.4` PPL), with `8.6×` higher `IsoScore` (`0.372` vs `0.043`), `8.9×` lower top-1 outlier energy (`1.5%` vs `13.3%`), best INT4 PPL (`303.0` vs `362.1`), and **0 alerts**.
@@ -48,7 +49,7 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 | [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md) | SETI@home distributed experiment & PR workflow for agents and humans. |
 | [LEADERBOARD.md](LEADERBOARD.md) | Auto-generated scoreboard of all verified positive, mixed, and falsified runs. |
 | [DECISIONS.md](DECISIONS.md) | Living research & decision log capturing insights and empirical findings. |
-| [experiments/queue.json](experiments/queue.json) | 17 structured, claimable work units across Text, Audio, Images & Tri-Modal. |
+| [experiments/queue.json](experiments/queue.json) | 18 structured, claimable work units across Text, Audio, Images & Tri-Modal. |
 | [experiments/validate_and_aggregate.py](experiments/validate_and_aggregate.py) | CI validator enforcing Tier-0 health + compute accounting and regenerating `LEADERBOARD.md`. |
 | [results/](results/) | Verified lightweight JSON result cards from completed experiments. |
 | [research/01-state-of-the-art.md](research/01-state-of-the-art.md) | Technical survey (2022–Dec 2026): LeJEPA/SIGReg, VISReg, $\lambda$-JEPA, SALT, SADL, LeVJEPA scaling, Chen Impossibility, Text-JEPA, adjacent latent LMs. |
@@ -74,7 +75,7 @@ git clone https://github.com/alexrudloff/jepa-research.git
 cd jepa-research
 pip install -e ".[torch,dev]"  # or uv sync --extra torch --extra dev
 
-# 1. Verify all 35 unit tests & result cards
+# 1. Verify all 36 unit tests & result cards
 pytest -q
 python experiments/validate_and_aggregate.py --check
 

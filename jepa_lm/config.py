@@ -27,6 +27,24 @@ class ModelConfig:
     dropout: float = 0.0
     # Optional native low-bit quantization-aware training (BitNet b1.58: "ternary_a8" or "ternary_a4")
     quant_mode: Literal["none", "ternary_a8", "ternary_a4"] = "none"
+    # Optional KV-cache compression: Low-Rank Latent KV (DeepSeek-MLA style; 0 = standard GQA)
+    kv_latent_dim: int = 0
+    # Optional Hybrid Sliding-Window Attention (0 = full global causal on all layers; >0 caps local KV at W tokens)
+    sliding_window: int = 0
+    # When sliding_window > 0, every Nth layer (plus final layer) remains full global attention (default 3:1 local:global)
+    global_layer_every: int = 4
+    # Optional JEPA-MTP self-speculative multi-token draft heads (0 = off; 3 = draft t+2,t+3,t+4 -> verify 4 tok/pass!)
+    mtp_steps: int = 0
+    lambda_mtp: float = 0.2
+    # Subsample MTP 49K-vocab lm_head loss every S positions (random phase each step) to keep train FLOP overhead tiny!
+    mtp_train_stride: int = 8
+
+    def is_global_layer(self, layer_idx_1based: int) -> bool:
+        if self.sliding_window <= 0:
+            return True
+        if self.global_layer_every <= 1:
+            return True
+        return (layer_idx_1based % self.global_layer_every == 0) or (layer_idx_1based == self.num_hidden_layers)
 
     @property
     def head_dim(self) -> int:

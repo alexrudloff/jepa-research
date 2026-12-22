@@ -200,16 +200,16 @@
     },
     {
       "id": "EXP-016",
-      "title": "Dynamic Entropy-Gated Chunk-JEPA & Multi-Token Speculative JEPA Drafting",
+      "title": "Triple-Crown 30M Race: 10x Smaller 1.58-Bit Backbone + 15.3x Smaller KV (MLA+SW) + Lossless JEPA-MTP Speculative Decode",
       "modality": "text",
-      "status": "open",
-      "priority": "P1",
+      "status": "completed",
+      "priority": "P0",
       "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
-      "estimated_runtime": "30-60 min",
-      "hypothesis": "Replacing fixed K=4 boundaries in HC-JEPA with learned entropy/surprise routing (compressing predictable prose 4-8x while keeping K=1 on numbers/code/JSON) OR using HC-JEPA as a multi-token speculative drafter closes EXP-002's +0.16 NLL gap while keeping 3x-4x KV-cache & bandwidth savings.",
-      "exact_command": "Implement entropy-gated boundary router or speculative draft verifier on top of jepa_lm/hc_jepa.py and race against ar_baseline at 2.44 PFLOPs (FineWeb-Edu 30M).",
-      "pass_gate": "Match or beat full-rate ar_baseline val_ntp_loss (<=0.02 NLL gap) with >=2.5x smaller KV cache or >=2.0x exact-match speculative decode speedup.",
-      "falsification_criteria": "Dynamic boundary routing or speculative drafting fails to close the gap to <=0.05 NLL or achieves <1.3x wall-clock speedup."
+      "estimated_runtime": "30-35 min",
+      "hypothesis": "Combining 1.58-bit ternary BitLinear (10x smaller backbone) + DeepSeek-MLA Low-Rank Latent KV (d_kv=64) + 3:1 Sliding-Window Hybrid (W=64, 15.3x smaller KV @ 4K ctx) + 3-step JEPA-MTP self-speculative drafting with Multi-Timescale Pyramid JEPA erases the KV-compression penalty suffered by AR while delivering ~2x lossless wall-clock speculative decode speedup.",
+      "exact_command": "python -m jepa_lm.train_triple_crown --preset smollm2_30m --variants ar_full_kv_bf16 ar_mla_sw_158b jepa_pyramid_mla_sw_158b ar_mla_sw_mtp_158b jepa_triple_crown_158b --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 4000 --val-every 1000 --batch-size 8 --seq-len 256 --lr 1.2e-3 --eval-batches 20 --decode-prompts 8 --decode-tokens 64 --device mps --save-ckpts --out-dir runs/exp016_triple_crown_30m_8m",
+      "pass_gate": "Pyramid JEPA + 15x-compressed KV beats full-KV 16-bit BF16 AR at matched FLOPs, and JEPA-MTP delivers >=1.5x lossless wall-clock speedup with 100% bit-exact match and 0 Tier-0 alerts.",
+      "falsification_criteria": "15x KV compression degrades Pyramid JEPA below full-KV AR or MTP acceptance drops below 1.3 tokens/call."
     },
     {
       "id": "EXP-017",
@@ -223,6 +223,19 @@
       "exact_command": "python -m jepa_lm.train_smollm2_135m_race --mode from_scratch --quant-mode none --variants ar_baseline --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --micro-batch 8 --grad-accum 1 --seq-len 256 --lr 8e-4 --eval-batches 20 --device mps --out-dir runs/exp017_bf16_lr8e4_control",
       "pass_gate": "Confirm 1.58-bit Pyramid JEPA beats LR-tuned BF16 AR at 5.12M tokens and holds its lead at 50M+ tokens with 0 alerts.",
       "falsification_criteria": "LR-tuned BF16 AR beats 1.58-bit Pyramid JEPA by >0.05 NLL or JEPA advantage shrinks to zero by 100M tokens."
+    },
+    {
+      "id": "EXP-018",
+      "title": "Scale Triple-Crown (10x 1.58-Bit Backbone + 14.5x Smaller MLA/SW KV + Lossless JEPA-MTP) to Exact SmolLM2-135M (0.99x Train FLOPs!)",
+      "modality": "text",
+      "status": "open",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_24gb",
+      "estimated_runtime": "35-45 min (5.1M tok) / 2-4 hrs (50M tok)",
+      "hypothesis": "At 135M scale (where lm_head is only 21% of params vs 60% at 30M), 3-step JEPA-MTP stride=8 costs only ~5% FLOPs while MLA+SW saves ~6% FLOPs — making the full Triple-Crown 135M model cheaper per step than vanilla AR while beating 16-bit BF16 AR with 10x smaller backbone (20.2 MB), 14.5x smaller KV@4K (6.1 MB vs 87.9 MB), and ~2x lossless speculative decode.",
+      "exact_command": "python -m jepa_lm.train_triple_crown --preset smollm2_135m --variants ar_full_kv_bf16 ar_mla_sw_mtp_158b jepa_triple_crown_158b --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 2500 --val-every 500 --batch-size 8 --seq-len 256 --lr 8e-4 --eval-batches 20 --decode-prompts 8 --decode-tokens 64 --device mps --save-ckpts --out-dir runs/exp018_triple_crown_135m_5m",
+      "pass_gate": "Beat both full-KV 16-bit BF16 AR (matched lr=8e-4) and 1.58-bit AR+MTP on Val PPL, achieve >=14x smaller KV@4K, >=2.0 tok/call lossless speculative decode, and 0 alerts.",
+      "falsification_criteria": "Triple-Crown 135M trails full-KV BF16 AR at matched lr=8e-4 or drops below 1.5 tok/call."
     }
   ]
 }

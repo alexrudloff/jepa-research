@@ -61,9 +61,10 @@ def _build_rope_cache(
     theta: float,
     device: torch.device,
     dtype: torch.dtype,
+    offset: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     inv_freq = 1.0 / (theta ** (torch.arange(0, head_dim, 2, device=device, dtype=torch.float32) / head_dim))
-    t = torch.arange(seq_len, device=device, dtype=torch.float32)
+    t = torch.arange(offset, offset + seq_len, device=device, dtype=torch.float32)
     freqs = torch.outer(t, inv_freq)  # (T, D/2)
     emb = torch.cat([freqs, freqs], dim=-1)  # (T, D)
     return emb.cos().to(dtype), emb.sin().to(dtype)
@@ -78,43 +79,133 @@ def _apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.
     return x * cos + x_rot * sin
 
 
+def _build_attn_mask(
+    q_start: int,
+    q_len: int,
+    k_start: int,
+    k_len: int,
+    window: int,
+    device: torch.device,
+) -> torch.Tensor | None:
+    """Return boolean (q_len, k_len) attention mask when needed, else None for fast SDPA."""
+    if window <= 0 and q_start == 0 and k_start == 0 and q_len == k_len:
+        return None
+    if q_len == 1:
+        # All cached keys are <= q_start; local layers already evicted keys older than window
+        if window <= 0 or (q_start - k_start) < window:
+            return None
+    q_pos = torch.arange(q_start, q_start + q_len, device=device).unsqueeze(1)
+    k_pos = torch.arange(k_start, k_start + k_len, device=device).unsqueeze(0)
+    mask = k_pos <= q_pos
+    if window > 0:
+        mask = mask & ((q_pos - k_pos) < window)
+    return mask
+
+
 class GQAAttention(nn.Module):
-    def __init__(self, cfg: ModelConfig) -> None:
+    """GQA Attention with optional DeepSeek-MLA Low-Rank Latent KV & Hybrid Sliding-Window KV caching."""
+
+    def __init__(self, cfg: ModelConfig, layer_idx: int = 1) -> None:
         super().__init__()
         self.n_heads = cfg.num_attention_heads
         self.n_kv_heads = cfg.num_key_value_heads
         self.head_dim = cfg.head_dim
         self.n_rep = self.n_heads // self.n_kv_heads
         self.dropout = cfg.dropout
+        self.rope_theta = cfg.rope_theta
+        self.kv_latent_dim = cfg.kv_latent_dim
+        self.is_global = cfg.is_global_layer(layer_idx)
+        self.sliding_window = 0 if self.is_global else cfg.sliding_window
 
         self.q_proj = _make_linear(cfg.hidden_size, self.n_heads * self.head_dim, cfg.quant_mode)
-        self.k_proj = _make_linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, cfg.quant_mode)
-        self.v_proj = _make_linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, cfg.quant_mode)
+        if self.kv_latent_dim > 0:
+            # DeepSeek-MLA style: compress input -> single tiny latent c_kv (cached!), reconstruct K & V
+            self.kv_down_proj = _make_linear(cfg.hidden_size, self.kv_latent_dim, cfg.quant_mode)
+            self.kv_norm = RMSNorm(self.kv_latent_dim, eps=cfg.rms_norm_eps)
+            self.k_up_proj = _make_linear(self.kv_latent_dim, self.n_kv_heads * self.head_dim, cfg.quant_mode)
+            self.v_up_proj = _make_linear(self.kv_latent_dim, self.n_kv_heads * self.head_dim, cfg.quant_mode)
+        else:
+            self.k_proj = _make_linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, cfg.quant_mode)
+            self.v_proj = _make_linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, cfg.quant_mode)
         self.o_proj = _make_linear(self.n_heads * self.head_dim, cfg.hidden_size, cfg.quant_mode)
 
-    def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        cos: torch.Tensor,
+        sin: torch.Tensor,
+        past_kv: dict[str, Any] | None = None,
+        use_cache: bool = False,
+        pos_offset: int = 0,
+        sw_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor | tuple[torch.Tensor, dict[str, Any]]:
         b, t, _ = x.shape
         q = self.q_proj(x).view(b, t, self.n_heads, self.head_dim).transpose(1, 2)
-        k = self.k_proj(x).view(b, t, self.n_kv_heads, self.head_dim).transpose(1, 2)
-        v = self.v_proj(x).view(b, t, self.n_kv_heads, self.head_dim).transpose(1, 2)
-
         q = _apply_rope(q, cos, sin)
-        k = _apply_rope(k, cos, sin)
+
+        new_cache: dict[str, Any] | None = None
+        if self.kv_latent_dim > 0:
+            c_new = self.kv_norm(self.kv_down_proj(x))  # (B, T, kv_latent_dim)
+            if past_kv is not None:
+                c_all = torch.cat([past_kv["c_kv"], c_new], dim=1)
+                k_start = int(past_kv["start_pos"])
+            else:
+                c_all = c_new
+                k_start = pos_offset
+            k_len = c_all.shape[1]
+            if use_cache:
+                new_cache = {"c_kv": c_all, "start_pos": k_start}
+            k = self.k_up_proj(c_all).view(b, k_len, self.n_kv_heads, self.head_dim).transpose(1, 2)
+            v = self.v_up_proj(c_all).view(b, k_len, self.n_kv_heads, self.head_dim).transpose(1, 2)
+            if past_kv is None and k_start == pos_offset:
+                k = _apply_rope(k, cos, sin)
+            else:
+                cos_k, sin_k = _build_rope_cache(k_len, self.head_dim, self.rope_theta, x.device, x.dtype, offset=k_start)
+                k = _apply_rope(k, cos_k, sin_k)
+        else:
+            k_new = self.k_proj(x).view(b, t, self.n_kv_heads, self.head_dim).transpose(1, 2)
+            v_new = self.v_proj(x).view(b, t, self.n_kv_heads, self.head_dim).transpose(1, 2)
+            k_new = _apply_rope(k_new, cos, sin)
+            if past_kv is not None:
+                k = torch.cat([past_kv["k"], k_new], dim=2)
+                v = torch.cat([past_kv["v"], v_new], dim=2)
+                k_start = int(past_kv["start_pos"])
+            else:
+                k = k_new
+                v = v_new
+                k_start = pos_offset
+            k_len = k.shape[2]
+            if use_cache:
+                new_cache = {"k": k, "v": v, "start_pos": k_start}
 
         if self.n_rep > 1:
-            k = k.repeat_interleave(self.n_rep, dim=1)
-            v = v.repeat_interleave(self.n_rep, dim=1)
+            k_att = k.repeat_interleave(self.n_rep, dim=1)
+            v_att = v.repeat_interleave(self.n_rep, dim=1)
+        else:
+            k_att, v_att = k, v
 
-        out = F.scaled_dot_product_attention(
-            q,
-            k,
-            v,
-            attn_mask=None,
-            dropout_p=self.dropout if self.training else 0.0,
-            is_causal=True,
-        )
+        if past_kv is None and pos_offset == 0:
+            if self.sliding_window > 0 and t > self.sliding_window:
+                mask = sw_mask if sw_mask is not None else _build_attn_mask(0, t, 0, t, self.sliding_window, x.device)
+                out = F.scaled_dot_product_attention(
+                    q, k_att, v_att, attn_mask=mask, dropout_p=self.dropout if self.training else 0.0, is_causal=False
+                )
+            else:
+                out = F.scaled_dot_product_attention(
+                    q, k_att, v_att, attn_mask=None, dropout_p=self.dropout if self.training else 0.0, is_causal=True
+                )
+        else:
+            mask = _build_attn_mask(pos_offset, t, k_start, k_len, self.sliding_window, x.device)
+            out = F.scaled_dot_product_attention(
+                q, k_att, v_att, attn_mask=mask, dropout_p=0.0, is_causal=False
+            )
+
         out = out.transpose(1, 2).contiguous().view(b, t, self.n_heads * self.head_dim)
-        return self.o_proj(out)
+        out = self.o_proj(out)
+        if use_cache:
+            assert new_cache is not None
+            return out, new_cache
+        return out
 
 
 class SwiGLUMLP(nn.Module):
@@ -129,17 +220,51 @@ class SwiGLUMLP(nn.Module):
 
 
 class TransformerBlock(nn.Module):
-    def __init__(self, cfg: ModelConfig) -> None:
+    def __init__(self, cfg: ModelConfig, layer_idx: int = 1) -> None:
         super().__init__()
         self.attn_norm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps)
-        self.attn = GQAAttention(cfg)
+        self.attn = GQAAttention(cfg, layer_idx=layer_idx)
         self.mlp_norm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps)
         self.mlp = SwiGLUMLP(cfg)
 
-    def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
-        x = x + self.attn(self.attn_norm(x), cos, sin)
+    def forward(
+        self,
+        x: torch.Tensor,
+        cos: torch.Tensor,
+        sin: torch.Tensor,
+        past_kv: dict[str, Any] | None = None,
+        use_cache: bool = False,
+        pos_offset: int = 0,
+        sw_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor | tuple[torch.Tensor, dict[str, Any]]:
+        if use_cache:
+            a_out, new_kv = self.attn(
+                self.attn_norm(x), cos, sin, past_kv=past_kv, use_cache=True, pos_offset=pos_offset, sw_mask=sw_mask
+            )
+            x = x + a_out
+            x = x + self.mlp(self.mlp_norm(x))
+            return x, new_kv
+        x = x + self.attn(self.attn_norm(x), cos, sin, sw_mask=sw_mask)
         x = x + self.mlp(self.mlp_norm(x))
         return x
+
+
+class MTPDraftBlock(nn.Module):
+    """Lightweight JEPA-MTP multi-token speculative draft head (~1-2% params, zero attention)."""
+
+    def __init__(self, dim: int, eps: float = 1e-5) -> None:
+        super().__init__()
+        self.h_norm = RMSNorm(dim, eps=eps)
+        self.e_norm = RMSNorm(dim, eps=eps)
+        self.fuse = nn.Linear(dim * 2, dim, bias=False)
+        self.ffn_norm = RMSNorm(dim, eps=eps)
+        self.w1 = nn.Linear(dim, dim, bias=False)
+        self.w2 = nn.Linear(dim, dim, bias=False)
+
+    def forward(self, h_prev: torch.Tensor, tok_emb: torch.Tensor) -> torch.Tensor:
+        u = self.fuse(torch.cat([self.h_norm(h_prev), self.e_norm(tok_emb)], dim=-1))
+        h = h_prev + u
+        return h + self.w2(F.silu(self.w1(self.ffn_norm(h))))
 
 
 class JepaPredictorHead(nn.Module):
@@ -455,11 +580,18 @@ class JepaLlamaLM(nn.Module):
         self.jepa_layer = self.jepa_cfg.resolve_layer(model_cfg.num_hidden_layers)
 
         self.embed_tokens = nn.Embedding(model_cfg.vocab_size, model_cfg.hidden_size)
-        self.layers = nn.ModuleList([TransformerBlock(model_cfg) for _ in range(model_cfg.num_hidden_layers)])
+        self.layers = nn.ModuleList(
+            [TransformerBlock(model_cfg, layer_idx=i + 1) for i in range(model_cfg.num_hidden_layers)]
+        )
         self.norm = RMSNorm(model_cfg.hidden_size, eps=model_cfg.rms_norm_eps)
         self.lm_head = nn.Linear(model_cfg.hidden_size, model_cfg.vocab_size, bias=False)
         if model_cfg.tie_word_embeddings:
             self.lm_head.weight = self.embed_tokens.weight
+
+        # Optional JEPA-MTP multi-token self-speculative draft heads (t+2..t+1+mtp_steps)
+        self.mtp_heads: nn.ModuleList = nn.ModuleList(
+            [MTPDraftBlock(model_cfg.hidden_size, eps=model_cfg.rms_norm_eps) for _ in range(model_cfg.mtp_steps)]
+        )
 
         # Frozen Stage-1 SALT teacher (zero gradients, forward-only)
         self.salt_teacher = salt_teacher
@@ -500,10 +632,19 @@ class JepaLlamaLM(nn.Module):
     def num_parameters(self, trainable_only: bool = True) -> int:
         return sum(p.numel() for p in self.parameters() if (p.requires_grad or not trainable_only))
 
-    def kv_cache_bytes_per_1k_tokens(self, dtype_bytes: int = 2) -> float:
-        """Total KV cache footprint in bytes for 1,000 tokens (2 * L * n_kv * head_dim * 1000)."""
+    def kv_cache_bytes_for_ctx(self, ctx_len: int = 1000, dtype_bytes: int = 2) -> float:
+        """Exact total KV cache bytes for a sequence of `ctx_len` tokens (accounts for MLA & Sliding-Window!)."""
         c = self.model_cfg
-        return float(2 * c.num_hidden_layers * c.num_key_value_heads * c.head_dim * 1000 * dtype_bytes)
+        per_tok_elems = c.kv_latent_dim if c.kv_latent_dim > 0 else (2 * c.num_key_value_heads * c.head_dim)
+        total_bytes = 0.0
+        for l_idx in range(1, c.num_hidden_layers + 1):
+            eff_len = ctx_len if c.is_global_layer(l_idx) else min(ctx_len, c.sliding_window)
+            total_bytes += float(per_tok_elems * eff_len * dtype_bytes)
+        return total_bytes
+
+    def kv_cache_bytes_per_1k_tokens(self, dtype_bytes: int = 2) -> float:
+        """Total KV cache footprint in bytes for 1,000 tokens."""
+        return self.kv_cache_bytes_for_ctx(1000, dtype_bytes=dtype_bytes)
 
     def estimate_step_flops(self, batch_size: int, seq_len: int) -> float:
         """Estimate active training FLOPs per forward+backward step (for strict IsoFLOP curves).
@@ -512,7 +653,7 @@ class JepaLlamaLM(nn.Module):
         """
         tokens = float(batch_size * seq_len)
         c = self.model_cfg
-        # Backbone non-embedding params
+        # Backbone non-embedding params (excludes JEPA heads & MTP heads which are counted accurately below)
         backbone_non_emb = sum(
             p.numel() for n, p in self.named_parameters()
             if p.requires_grad
@@ -520,11 +661,23 @@ class JepaLlamaLM(nn.Module):
             and "lm_head" not in n
             and "jepa_head" not in n
             and "pyramid_heads" not in n
+            and "mtp_heads" not in n
         )
         # Include lm_head matmul cost (2*V*D fwd, 4*V*D bwd = 6*V*D)
         lm_head_params = c.vocab_size * c.hidden_size
-        attn_flops = 12.0 * c.num_hidden_layers * batch_size * (seq_len**2) * c.hidden_size
+        attn_flops = 0.0
+        for l_idx in range(1, c.num_hidden_layers + 1):
+            eff_w = seq_len if c.is_global_layer(l_idx) else min(seq_len, c.sliding_window)
+            attn_flops += 12.0 * batch_size * seq_len * eff_w * c.hidden_size
         base_flops = 6.0 * float(backbone_non_emb + lm_head_params) * tokens + attn_flops
+
+        mtp_flops = 0.0
+        if len(self.mtp_heads) > 0:
+            mtp_params = sum(p.numel() for p in self.mtp_heads.parameters())
+            stride = max(1, c.mtp_train_stride) if seq_len >= 32 else 1
+            mtp_tokens = tokens / float(stride)
+            # Each MTP step runs its tiny block + shared lm_head projection on subsampled positions
+            mtp_flops = 6.0 * float(mtp_params + len(self.mtp_heads) * lm_head_params) * mtp_tokens
 
         jepa_flops = 0.0
         heads_to_count: list[JepaPredictorHead] = []
@@ -552,7 +705,7 @@ class JepaLlamaLM(nn.Module):
             # Forward-only = 2 * N * tokens
             salt_flops = 2.0 * float(max(t_non_emb, 0)) * tokens + 4.0 * tc.num_hidden_layers * batch_size * (seq_len**2) * tc.hidden_size
 
-        return base_flops + jepa_flops + salt_flops
+        return base_flops + mtp_flops + jepa_flops + salt_flops
 
     @torch.no_grad()
     def encode_hidden(self, input_ids: torch.Tensor, layer: int | None = None) -> torch.Tensor:
@@ -560,8 +713,13 @@ class JepaLlamaLM(nn.Module):
         b, t = input_ids.shape
         x = self.embed_tokens(input_ids)
         cos, sin = _build_rope_cache(t, self.model_cfg.head_dim, self.model_cfg.rope_theta, x.device, x.dtype)
+        sw_mask = (
+            _build_attn_mask(0, t, 0, t, self.model_cfg.sliding_window, x.device)
+            if (self.model_cfg.sliding_window > 0 and t > self.model_cfg.sliding_window)
+            else None
+        )
         for idx, blk in enumerate(self.layers, start=1):
-            x = blk(x, cos, sin)
+            x = blk(x, cos, sin, sw_mask=sw_mask)
             if layer is not None and idx == layer:
                 return x
         return self.norm(x)
@@ -578,13 +736,18 @@ class JepaLlamaLM(nn.Module):
         x = tok_emb
         cos, sin = _build_rope_cache(t, self.model_cfg.head_dim, self.model_cfg.rope_theta, x.device, x.dtype)
 
+        sw_mask = (
+            _build_attn_mask(0, t, 0, t, self.model_cfg.sliding_window, x.device)
+            if (self.model_cfg.sliding_window > 0 and t > self.model_cfg.sliding_window)
+            else None
+        )
         h_mid: torch.Tensor | None = None
         layer_states: dict[int, torch.Tensor] = {}
         need_layers = set(self.pyramid_layers)
         if self.jepa_cfg.sacreg_all_layers:
             need_layers.update(range(1, len(self.layers) + 1))
         for idx, blk in enumerate(self.layers, start=1):
-            x = blk(x, cos, sin)
+            x = blk(x, cos, sin, sw_mask=sw_mask)
             if idx == self.jepa_layer:
                 h_mid = x
                 if self.jepa_head is not None and self.jepa_cfg.use_foresight_skip:
@@ -710,8 +873,31 @@ class JepaLlamaLM(nn.Module):
         if self.jepa_cfg.use_local_stp and h_mid is not None:
             stp_l = local_stp_loss(h_mid, window=self.jepa_cfg.stp_window)
 
+        mtp_l = zero
+        if labels is not None and len(self.mtp_heads) > 0:
+            n_m = len(self.mtp_heads)
+            max_anchor = t - 1 - n_m
+            if max_anchor >= 1:
+                stride = max(1, self.model_cfg.mtp_train_stride) if t >= 32 else 1
+                phase = int(torch.randint(0, stride, (1,)).item()) if (self.training and stride > 1) else 0
+                anchors = torch.arange(phase, max_anchor, stride, device=x.device)
+                if anchors.numel() == 0:
+                    anchors = torch.arange(0, max_anchor, 1, device=x.device)
+                h_cur = h_last[:, anchors, :]  # (B, A, D)
+                for k_idx, head in enumerate(self.mtp_heads, start=1):
+                    e_in = tok_emb[:, anchors + k_idx, :]
+                    h_cur = head(h_cur, e_in)
+                    m_logits = self.lm_head(self.norm(h_cur))
+                    m_tgt = labels[:, anchors + k_idx + 1].contiguous()
+                    mtp_l = mtp_l + F.cross_entropy(
+                        m_logits.reshape(-1, m_logits.size(-1)).float(),
+                        m_tgt.reshape(-1),
+                        ignore_index=-100,
+                    ) / float(n_m)
+
         total_loss = (
             self.jepa_cfg.lambda_ntp * ntp_loss
+            + self.model_cfg.lambda_mtp * mtp_l
             + (self.jepa_cfg.lambda_jepa * jepa_weight_scale) * jepa_loss
             + self.jepa_cfg.lambda_reg * reg_loss
             + self.jepa_cfg.lambda_sadl * sadl_l
@@ -728,3 +914,150 @@ class JepaLlamaLM(nn.Module):
             logits=logits,
             diagnostics=diag,
         )
+
+    def _trim_kv_cache(
+        self,
+        past_kv: list[dict[str, Any]],
+        drop_tail: int = 0,
+        enforce_window: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Drop rejected speculative tokens from cache tail and cap local sliding-window caches."""
+        trimmed: list[dict[str, Any]] = []
+        for l_idx, entry in enumerate(past_kv, start=1):
+            w = 0 if self.model_cfg.is_global_layer(l_idx) else self.model_cfg.sliding_window
+            start_pos = int(entry["start_pos"])
+            if "c_kv" in entry:
+                c = entry["c_kv"]
+                if drop_tail > 0:
+                    c = c[:, :-drop_tail, :]
+                if enforce_window and w > 0 and c.shape[1] > w:
+                    excess = c.shape[1] - w
+                    c = c[:, excess:, :]
+                    start_pos += excess
+                trimmed.append({"c_kv": c, "start_pos": start_pos})
+            else:
+                k, v = entry["k"], entry["v"]
+                if drop_tail > 0:
+                    k = k[:, :, :-drop_tail, :]
+                    v = v[:, :, :-drop_tail, :]
+                if enforce_window and w > 0 and k.shape[2] > w:
+                    excess = k.shape[2] - w
+                    k = k[:, :, excess:, :]
+                    v = v[:, :, excess:, :]
+                    start_pos += excess
+                trimmed.append({"k": k, "v": v, "start_pos": start_pos})
+        return trimmed
+
+    @torch.no_grad()
+    def forward_with_cache(
+        self,
+        input_ids: torch.Tensor,
+        past_kv: list[dict[str, Any]] | None = None,
+        pos_offset: int = 0,
+        enforce_window: bool = True,
+    ) -> tuple[torch.Tensor, torch.Tensor, list[dict[str, Any]]]:
+        """Exact KV-cached forward pass returning `(logits, h_last, next_past_kv)`."""
+        b, t = input_ids.shape
+        x = self.embed_tokens(input_ids)
+        cos, sin = _build_rope_cache(
+            t, self.model_cfg.head_dim, self.model_cfg.rope_theta, x.device, x.dtype, offset=pos_offset
+        )
+        next_kv: list[dict[str, Any]] = []
+        for i, blk in enumerate(self.layers):
+            layer_past = past_kv[i] if past_kv is not None else None
+            x, kv = blk(x, cos, sin, past_kv=layer_past, use_cache=True, pos_offset=pos_offset)
+            next_kv.append(kv)
+        if enforce_window:
+            next_kv = self._trim_kv_cache(next_kv, drop_tail=0, enforce_window=True)
+        h_last = self.norm(x)
+        logits = self.lm_head(h_last)
+        return logits, h_last, next_kv
+
+    @torch.no_grad()
+    def generate_standard(self, prompt_ids: torch.Tensor, max_new_tokens: int) -> tuple[torch.Tensor, dict[str, float]]:
+        """Standard greedy 1-token-per-pass KV-cached generation (exact baseline)."""
+        assert prompt_ids.shape[0] == 1, "Single-stream consumer batch=1 decode benchmark"
+        logits, _, past_kv = self.forward_with_cache(prompt_ids, past_kv=None, pos_offset=0, enforce_window=True)
+        pos = prompt_ids.shape[1]
+        next_tok = logits[:, -1:, :].argmax(dim=-1)
+        generated = [next_tok]
+        backbone_calls = 1
+        for _ in range(max_new_tokens - 1):
+            logits, _, past_kv = self.forward_with_cache(next_tok, past_kv=past_kv, pos_offset=pos, enforce_window=True)
+            pos += 1
+            backbone_calls += 1
+            next_tok = logits[:, -1:, :].argmax(dim=-1)
+            generated.append(next_tok)
+        out_ids = torch.cat([prompt_ids, *generated], dim=1)
+        return out_ids, {
+            "generated_tokens": float(max_new_tokens),
+            "backbone_decode_calls": float(backbone_calls - 1),
+            "tokens_per_backbone_call": 1.0,
+        }
+
+    @torch.no_grad()
+    def generate_speculative(self, prompt_ids: torch.Tensor, max_new_tokens: int) -> tuple[torch.Tensor, dict[str, float]]:
+        """Exact lossless JEPA-MTP self-speculative greedy decoding (bit-identical to generate_standard!)."""
+        assert prompt_ids.shape[0] == 1, "Single-stream consumer batch=1 decode benchmark"
+        k_draft = len(self.mtp_heads)
+        if k_draft == 0 or max_new_tokens <= 1:
+            return self.generate_standard(prompt_ids, max_new_tokens)
+
+        logits, h_last, past_kv = self.forward_with_cache(prompt_ids, past_kv=None, pos_offset=0, enforce_window=True)
+        pos = prompt_ids.shape[1]
+        next_tok = logits[:, -1:, :].argmax(dim=-1)
+        h_tok = h_last[:, -1:, :]
+        generated: list[torch.Tensor] = [next_tok]
+        decode_calls = 0
+        draft_accepted_total = 0
+
+        while len(generated) < max_new_tokens:
+            rem = max_new_tokens - len(generated)
+            k_now = min(k_draft, rem)
+            # 1. Ultra-fast MTP drafting (zero attention, ~2% params!)
+            drafts: list[torch.Tensor] = []
+            h_c = h_tok
+            t_c = next_tok
+            for j in range(k_now):
+                h_c = self.mtp_heads[j](h_c, self.embed_tokens(t_c))
+                t_c = self.lm_head(self.norm(h_c)).argmax(dim=-1)
+                drafts.append(t_c)
+
+            # 2. Single parallel backbone verification pass over [next_tok, d_1..d_k]
+            cand = torch.cat([next_tok, *drafts], dim=1)  # (1, k_now + 1)
+            v_logits, v_h, new_kv = self.forward_with_cache(
+                cand, past_kv=past_kv, pos_offset=pos, enforce_window=False
+            )
+            decode_calls += 1
+
+            # 3. Exact prefix match verification
+            m_acc = 0
+            while m_acc < k_now:
+                pred = v_logits[:, m_acc : m_acc + 1, :].argmax(dim=-1)
+                if int(pred.item()) == int(drafts[m_acc].item()):
+                    generated.append(drafts[m_acc])
+                    m_acc += 1
+                    draft_accepted_total += 1
+                else:
+                    break
+
+            bonus = v_logits[:, m_acc : m_acc + 1, :].argmax(dim=-1)
+            if len(generated) < max_new_tokens:
+                generated.append(bonus)
+
+            # 4. Advance KV cache cleanly (drop rejected tail + enforce local sliding-window cap!)
+            drop_tail = k_now - m_acc
+            past_kv = self._trim_kv_cache(new_kv, drop_tail=drop_tail, enforce_window=True)
+            pos += m_acc + 1
+            next_tok = bonus
+            h_tok = v_h[:, m_acc : m_acc + 1, :]
+
+        out_ids = torch.cat([prompt_ids, *generated[:max_new_tokens]], dim=1)
+        emitted_after_prefill = max_new_tokens - 1
+        return out_ids, {
+            "generated_tokens": float(max_new_tokens),
+            "backbone_decode_calls": float(decode_calls),
+            "draft_tokens_accepted": float(draft_accepted_total),
+            "tokens_per_backbone_call": float(emitted_after_prefill) / float(max(decode_calls, 1)),
+            "mean_draft_accept_rate": float(draft_accepted_total) / float(max(decode_calls * k_draft, 1)),
+        }
