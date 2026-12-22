@@ -1,0 +1,30 @@
+# jepa-research — Distributed Open Research on Radically Efficient JEPA Models
+
+> A SETI@home-style open research repository designed for both AI agents and human researchers
+> to collaboratively test, falsify, and improve Joint-Embedding Predictive Architectures (JEPA)
+> across Text, Soundwaves/Audio, and Images on consumer/common hardware.
+
+## Start Here (Machine-Readable Entrypoints)
+- Operating rules & scientific guardrails: AGENTS.md
+- Living research decision log & empirical findings: DECISIONS.md
+- Distributed work-unit queue (claimable experiments): experiments/queue.json
+- Agent contribution & PR protocol: CONTRIBUTING_AGENTS.md
+- Live verified Pareto leaderboard (positive & falsified results): LEADERBOARD.md
+- Standardized evaluation manifest (Text, Audio, Image, Tri-Modal): evals/eval_matrix.json
+
+## Research Dossiers (2022–Dec 2026 Literature)
+- research/01-state-of-the-art.md — LeJEPA/SIGReg, VISReg, SACReg, SALT, SADL, LeVJEPA scaling, Chen Impossibility, Text-JEPA, adjacent latent LMs
+- research/02-issues-and-failure-modes.md — 14-issue failure taxonomy & repo bugs
+- research/03-solutions-and-roadmap.md — Hardware efficiency analysis, 4 candidate architectures (SP-JEPA, HC-JEPA, Step-HC-JEPA, PV-JEPA), 4-phase plan
+- research/04-eval-suite.md — 6-layer, 4-tier evaluation & consumer-hardware quantization suite
+- research/05-papers-and-code-index.md — 70+ arXiv papers & official repos
+- research/06-open-llm-clone-target.md — Head-to-head clone targets (SmolLM2-135M, Olmicro-275M)
+- research/07-audio-soundwave-jepa.md — Raw waveform/audio JEPA (WavJEPA, GLaS-JEPA, DAAM-JEPA, AudioCALM, Vocos)
+- research/08-image-gen-and-trimodal-jepa.md — RAE/RAEv2, MF-RAE, Scale-RAE, MM-LeJEPA, unified Modality-RAE + JEPA core
+
+## Runnable Code & Verification
+- evals/diagnostics.py — Tier-0 collapse, SADL, centroid-blur, Energy Score, rollout & INT4 drift diagnostics
+- evals/synthetic_probes.py — Zero-download Synthetic Truth Bench (Centroid-Blur, Flip-Flop, MQAR, Entity Tracking, ProsQA, Negation Contrast, Exact Copy)
+- evals/benchmark_smollm2.py — Exact SmolLM2-135M parity evaluator
+- jepa_lm/ — Portable PyTorch (CUDA/MPS/CPU) SmolLM2-135M & HC-JEPA (K=4 chunk-rate) stack
+- experiments/validate_and_aggregate.py — Result-card validator & LEADERBOARD.md generator

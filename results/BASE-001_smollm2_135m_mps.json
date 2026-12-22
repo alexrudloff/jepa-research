@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "BASE-001",
+  "run_name": "smollm2_135m_official_baseline",
+  "date_utc": "2026-12-21T23:50:52Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 (probes) / float32 (val)"
+  },
+  "model_summary": {
+    "architecture": "Llama GQA+RoPE+SwiGLU (HuggingFaceTB/SmolLM2-135M exact parity)",
+    "params": 134515008,
+    "kv_cache_mb_per_1k_bf16": 21.973
+  },
+  "compute_accounting": {
+    "tokens_seen": 2000000000000,
+    "eval_wall_clock_sec": 71.21
+  },
+  "metrics": {
+    "headline": "ExactCopy 100% | Entity 57.5% | MQAR 47.5% | NegContrast 27.5% | FlipFlop 50%",
+    "val_ntp_loss": 2.7505,
+    "val_ppl": 15.65,
+    "exact_copy_acc": 1.0,
+    "entity_tracking_acc": 0.575,
+    "mqar_acc": 0.475,
+    "flipflop_acc": 0.5,
+    "prosqa_d4_acc": 0.475,
+    "prosqa_d8_ood_acc": 0.475,
+    "negation_contrast_consistency": 0.275,
+    "centroid_blur_rho_cond": 0.4769,
+    "simulated_int4_cos_preservation": 0.9998
+  },
+  "tier0_health": {
+    "layer_measured": 20,
+    "backbone_rankme": 8.447,
+    "backbone_rankme_ratio": 0.0264,
+    "backbone_top1_energy_frac": 0.989,
+    "backbone_alpha_req": 1.023,
+    "backbone_isoscore": 0.000039,
+    "backbone_mean_rand_cos": 0.9994,
+    "backbone_sigreg": 1.4084,
+    "alerts": [
+      "COLLAPSE: backbone_rankme_ratio=0.026 < 0.10",
+      "ANISOTROPY: backbone_isoscore=0.000 < 0.05",
+      "NARROW_CONE: backbone_mean_rand_cos=0.999 > 0.5"
+    ]
+  },
+  "verdict": "baseline",
+  "command": "python -m evals.benchmark_smollm2 --model HuggingFaceTB/SmolLM2-135M --limit 40 --val-bin data/fineweb_edu_20m/val.bin",
+  "notes": "Verified strict=True weight parity with JepaLlamaLM (134,515,008 params, val_ppl=15.65 on FineWeb-Edu). Smoking-gun geometry finding: even after 2T tokens, L20 packs 98.9% of energy into a single narrow-cone direction (cos=0.9994, RankMe=8.45/576) and shows rho_cond=0.477 conditional ambiguity."
+}

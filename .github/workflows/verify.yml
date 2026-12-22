@@ -1,0 +1,34 @@
+name: Verify Diagnostics, Models & Experiment Cards
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy scipy pytest
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+
+      - name: Run full diagnostic, probe, and PyTorch model test suite
+        run: pytest -q
+
+      - name: Validate JSON manifests (eval_matrix.json & experiments/queue.json)
+        run: |
+          python -m json.tool evals/eval_matrix.json > /dev/null
+          python -m json.tool experiments/queue.json > /dev/null
+
+      - name: Validate result cards & verify LEADERBOARD.md is in sync
+        run: python experiments/validate_and_aggregate.py --check

@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-000a",
+  "run_name": "stage1_lossless_chunk_ae_k4_visreg",
+  "date_utc": "2026-12-22T00:58:59Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 autocast"
+  },
+  "model_summary": {
+    "architecture": "LosslessChunkAE (K=4, chunk_dim=256, VISReg=0.01, chunked lm_head)",
+    "params": 17303040,
+    "kv_cache_mb_per_1k_bf16": null
+  },
+  "compute_accounting": {
+    "steps": 1000,
+    "tokens_seen": 4096000,
+    "wall_clock_sec": 44.64,
+    "train_tokens_per_sec": 97350
+  },
+  "metrics": {
+    "headline": "BF16 99.85% tok / 99.40% chunk | INT4 99.84% tok / 99.37% chunk (44.6s!)",
+    "val_recon_loss": 0.00559,
+    "val_tok_acc": 0.9985,
+    "val_exact_chunk_acc": 0.994,
+    "val_int4_tok_acc": 0.99843,
+    "val_int4_exact_chunk_acc": 0.99371,
+    "int4_cos_preservation": 0.9942
+  },
+  "tier0_health": {
+    "backbone_rankme": 215.63,
+    "backbone_rankme_ratio": 0.8423,
+    "backbone_top1_energy_frac": 0.0187,
+    "backbone_alpha_req": 0.72,
+    "backbone_isoscore": 0.558,
+    "backbone_mean_rand_cos": 0.0418,
+    "backbone_sigreg": 0.0464,
+    "alerts": []
+  },
+  "verdict": "supported",
+  "command": "python -m jepa_lm.train_chunk_ae --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 1000 --batch-size 16 --seq-len 256 --lr 2e-3 --lambda-visreg 0.01 --device mps",
+  "notes": "Strong empirical validation of HC-JEPA Stage 1 & our INT4 quantization hypothesis: VISReg eliminates outlier channels (top1_energy=1.87% vs SmolLM2's 98.9%, SIGReg=0.046), enabling 4-bit quantized 256-D chunk latents to preserve 99.84% exact token reconstruction across 49,152-vocab FineWeb-Edu."
+}

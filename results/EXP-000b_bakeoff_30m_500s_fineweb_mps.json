@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-000b",
+  "run_name": "bakeoff_30m_flow_sadl_visreg_vs_ar_500s",
+  "date_utc": "2026-12-22T01:04:15Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "bfloat16 backbone / float32 JEPA head"
+  },
+  "model_summary": {
+    "architecture": "SP-JEPA-LM 30M (smollm2_30m + single-pass mid-layer Flow-JEPA + SADL + VISReg)",
+    "params": 32644992,
+    "kv_cache_mb_per_1k_bf16": 3.906
+  },
+  "compute_accounting": {
+    "steps": 496,
+    "step_flop_overhead_vs_ar": 1.0089,
+    "total_active_flops": 203153278500864.0,
+    "tokens_seen": 1015808,
+    "wall_clock_sec": 30.59,
+    "train_tokens_per_sec": 33204
+  },
+  "metrics": {
+    "headline": "1.01x FLOPs | 0 PRED_COLLAPSE (MSE/SALT collapsed!) | ValNTP 6.599 vs AR 6.587",
+    "val_ntp_loss": 6.5988,
+    "val_ppl": 734.19,
+    "ar_baseline_val_ntp_loss": 6.5874,
+    "ar_baseline_val_ppl": 725.89,
+    "mse_control_val_ntp_loss": 6.5733,
+    "mse_control_pred_over_tgt_rank": 0.09,
+    "salt_val_ntp_loss": 6.704,
+    "salt_pred_over_tgt_rank": 0.08,
+    "mop_sadl_visreg_val_ntp_loss": 6.6678,
+    "sadl_deficit": 0.0
+  },
+  "tier0_health": {
+    "backbone_rankme_ratio": 0.1714,
+    "backbone_alpha_req": 2.72,
+    "backbone_isoscore": 0.0161,
+    "backbone_sigreg": 0.5515,
+    "alerts": [
+      "DIM_COLLAPSE: backbone_alpha_req=2.72 > 2.0",
+      "ANISOTROPY: backbone_isoscore=0.016 < 0.05"
+    ]
+  },
+  "verdict": "mixed",
+  "command": "python -m jepa_lm.train_bakeoff --preset smollm2_30m --variants ar_baseline jepa_mse_control jepa_mop_sadl_visreg jepa_flow_sadl_visreg jepa_salt --train-bin data/fineweb_edu_20m/train.bin --val-bin data/fineweb_edu_20m/val.bin --steps 500 --batch-size 8 --seq-len 256 --lr 6e-4 --device mps",
+  "notes": "5-variant IsoFLOP bake-off on real FineWeb-Edu (1M tokens). Confirmed on real text that deterministic MSE (pred/tgt=0.09, jepa_loss=0.0003) and unregularized SALT (pred/tgt=0.08) both trigger silent PRED_COLLAPSE, whereas Flow-JEPA and MoP-JEPA + SADL + VISReg eliminate predictor collapse at <1% extra FLOPs. Longer runs (>=10M tokens, EXP-001) needed to test IsoFLOP PPL advantage."
+}

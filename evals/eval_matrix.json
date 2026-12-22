@@ -1,0 +1,315 @@
+{
+  "schema_version": "1.0",
+  "north_star": "Radically change training and inference efficiency requirements so smarter text models can be trained and run on lesser, common hardware.",
+  "tiers": {
+    "T0": "Online training guardrails (every 500-1K steps, <2 min, zero decoding)",
+    "T1": "Fast checkpoint probes (every 5-10K steps, 5-15 min)",
+    "T2": "Architecture and ablation gate (end of proxy runs, 30-90 min)",
+    "T3": "Full competitive & consumer-hardware Pareto validation (major checkpoints)"
+  },
+  "evals": [
+    {
+      "id": "layer0.rankme_and_entropy",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["rankme", "rankme_ratio", "sv_entropy", "top1_energy_frac"],
+      "catches": ["point_collapse", "dimensional_collapse", "backbone_collapse_behind_projector"],
+      "notes": "Must run on BOTH multiple backbone layers AND predictor output."
+    },
+    {
+      "id": "layer0.alpha_req",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["alpha_req"],
+      "healthy_range": [0.7, 1.5],
+      "catches": ["dimensional_collapse", "white_noise_undertraining"]
+    },
+    {
+      "id": "layer0.isoscore_and_cosine",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["isoscore", "mean_random_cosine"],
+      "catches": ["narrow_cone_anisotropy", "outlier_channels_hurting_int4"]
+    },
+    {
+      "id": "layer0.sigreg_epps_pulley",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["sigreg"],
+      "catches": ["heavy_tails", "outlier_dimensions", "multimodal_clumping", "variance_drift"]
+    },
+    {
+      "id": "layer0.alignment_uniformity_and_pred_gain",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["alignment", "uniformity", "predictor_vs_identity_gain"],
+      "catches": ["dead_predictor", "identity_shortcut", "view_binding_failure"]
+    },
+    {
+      "id": "layer0.sadl_supply_demand_and_rank_gap",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["encoder_sample_energy_ratio", "projector_sample_energy_ratio", "sadl_log_hinge_deficit", "backbone_over_projector_ratio"],
+      "catches": ["batchnorm_masked_encoder_collapse", "backbone_collapse_behind_projector"],
+      "reference": "arXiv:2611.21596, arXiv:2609.35288"
+    },
+    {
+      "id": "layer0.energy_score_distributional",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["energy_score", "fidelity_term", "sample_diversity"],
+      "catches": ["mode_collapse_in_stochastic_predictor", "inaccurate_continuous_distribution"],
+      "reference": "arXiv:2510.27688"
+    },
+    {
+      "id": "layer0.centroid_blur_paradox",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["rho_cond", "norm_shrink", "centroid_bias", "alt_spread"],
+      "catches": ["jepa_language_paradox", "conditional_mean_blur", "encoder_cheating_alternative_collapse"],
+      "reference": "arXiv:2607.23531"
+    },
+    {
+      "id": "layer0.rollout_drift_and_semigroup",
+      "layer": 0,
+      "tier": "T0",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["mse_by_horizon", "cos_by_horizon", "cos_half_life", "semigroup_defect"],
+      "catches": ["open_loop_rollout_drift", "exposure_bias", "non_composable_dynamics"],
+      "reference": "arXiv:2612.22331, arXiv:2609.10464"
+    },
+    {
+      "id": "layer0.lidar",
+      "layer": 0,
+      "tier": "T1",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["lidar"],
+      "catches": ["high_rank_noise_inflation", "easy_to_predict_trap", "view_invariance_failure"],
+      "reference": "arXiv:2312.04000"
+    },
+    {
+      "id": "layer0.platonic_alignment",
+      "layer": 0,
+      "tier": "T2",
+      "harness": "local:evals/diagnostics.py",
+      "metrics": ["unbiased_linear_cka", "mutual_knn_10", "procrustes_oos_r2"],
+      "catches": ["bad_view_surface_overfit", "semantic_misalignment"],
+      "reference": "arXiv:2405.07987, arXiv:2610.39302"
+    },
+    {
+      "id": "layer1.stsb_and_mteb_lite",
+      "layer": 1,
+      "tier": "T1",
+      "harness": "mteb",
+      "metrics": ["spearman_rho", "mteb_eng_v2_lite"],
+      "catches": ["anisotropy", "poor_pooling_geometry", "weak_semantic_clustering"]
+    },
+    {
+      "id": "layer1.senteval_probing",
+      "layer": 1,
+      "tier": "T1",
+      "harness": "senteval",
+      "metrics": ["BShift", "TreeDepth", "TopConst", "Tense", "SubjNum", "ObjNum", "CoordInv"],
+      "catches": ["bag_of_words_collapse", "syntax_loss"]
+    },
+    {
+      "id": "layer1.blimp",
+      "layer": 1,
+      "tier": "T2",
+      "harness": "lm-evaluation-harness",
+      "metrics": ["pair_acc_nll_or_energy"],
+      "catches": ["grammar_insensitivity", "local_dependency_loss"]
+    },
+    {
+      "id": "layer1.negation_and_contrast_suite",
+      "layer": 1,
+      "tier": "T2",
+      "harness": "custom / inspect-ai",
+      "benchmarks": ["CONDAQA", "NaN-NLI", "NevIR", "ContrastSets", "CheckList", "ImpPres", "NLI-Stress"],
+      "catches": ["negation_blindness", "antonym_conflation", "blurred_decision_boundaries", "easy_to_predict_trap"]
+    },
+    {
+      "id": "layer1.mteb_full_and_beir",
+      "layer": 1,
+      "tier": "T3",
+      "harness": "mteb",
+      "metrics": ["mteb_avg", "beir_ndcg10"],
+      "catches": ["domain_shift_collapse", "rare_entity_loss"]
+    },
+    {
+      "id": "layer2.state_tracking_micro",
+      "layer": 2,
+      "tier": "T1",
+      "harness": "custom / inspect-ai",
+      "benchmarks": ["FlipFlop-LM", "EntityTracking-step-probe", "Dyck-k"],
+      "catches": ["attention_glitches", "lazy_posthoc_aggregation", "stack_depth_saturation"]
+    },
+    {
+      "id": "layer2.latent_reasoning_and_ood_depth",
+      "layer": 2,
+      "tier": "T2",
+      "harness": "custom / inspect-ai",
+      "benchmarks": ["ProntoQA", "ProsQA-DAG", "ProofWriter-D0-D5", "Corrupted-CFG", "StepJEPA-OOD-Math", "GSM-Symbolic-NoOp"],
+      "metrics": ["accuracy_by_depth", "forward_passes_per_problem", "halting_correlation", "template_variance"],
+      "catches": ["rollout_drift", "depth_inversion", "numerical_register_decay", "token_error_cascade", "template_memorization"]
+    },
+    {
+      "id": "layer2.world_model_coherence",
+      "layer": 2,
+      "tier": "T2",
+      "harness": "custom / inspect-ai",
+      "benchmarks": ["Othello-GPT", "Gridworld-Text", "NLGraph", "CLRS-Text", "Vafa-Myhill-Nerode"],
+      "metrics": ["linear_probe_acc", "causal_intervention_success", "sequence_compression", "sequence_distinction", "detour_validity"],
+      "catches": ["globally_incoherent_world_model", "shortcut_state_memorization"]
+    },
+    {
+      "id": "layer3.verbatim_copy_and_mqar",
+      "layer": 3,
+      "tier": "T1",
+      "harness": "custom",
+      "benchmarks": ["MQAR-Zoology", "RepeatAfterMe-Copy", "ExactStringOps"],
+      "catches": ["fixed_latent_memory_bottleneck", "decoder_smoothing"]
+    },
+    {
+      "id": "layer3.structured_and_factual_precision",
+      "layer": 3,
+      "tier": "T2",
+      "harness": "lm-evaluation-harness / inspect-ai",
+      "benchmarks": ["IFEval", "JSONSchemaBench", "LAMA"],
+      "catches": ["formal_grammar_violation", "instruction_constraint_drift", "parametric_blur"]
+    },
+    {
+      "id": "layer3.long_context_and_factual_full",
+      "layer": 3,
+      "tier": "T3",
+      "harness": "ruler / inspect-ai",
+      "benchmarks": ["RULER-4K-128K", "BABILong", "NoLiMa", "SimpleQA", "PopQA"],
+      "metrics": ["effective_context_len", "semantic_needle_acc", "factual_calibration_f1", "head_vs_tail_gap"],
+      "catches": ["uuid_retrieval_collapse", "distractor_drift", "long_tail_fact_forgetting", "miscalibrated_hallucination"]
+    },
+    {
+      "id": "layer4.fineweb_early_signal_and_bpb",
+      "layer": 4,
+      "tier": "T1",
+      "harness": "lighteval",
+      "benchmarks": ["MMLU-1k", "HellaSwag-1k", "WinoGrande-1k", "PIQA", "ARC-E", "ARC-C", "OBQA", "CSQA", "SIQA", "FineWeb-BPB"],
+      "catches": ["pretraining_regression", "tokenizer_confounded_perplexity"]
+    },
+    {
+      "id": "layer4.llm_jepa_sample_efficiency_sweep",
+      "layer": 4,
+      "tier": "T2",
+      "harness": "custom / lm-evaluation-harness",
+      "benchmarks": ["NL-RX-SYNTH", "NL-RX-TURK", "Spider", "GSM8K", "RottenTomatoes"],
+      "sweeps": {"data_fracs": [0.0625, 0.125, 0.25, 0.5, 1.0], "epochs": [1, 2, 4, 8, 16]},
+      "metrics": ["data_efficiency_multiplier", "post_peak_overfit_drop"],
+      "catches": ["multi_epoch_overfitting", "fake_synthetic_only_gains"]
+    },
+    {
+      "id": "layer4.competitive_llm_and_code",
+      "layer": 4,
+      "tier": "T3",
+      "harness": "lm-evaluation-harness / evalplus / livecodebench",
+      "benchmarks": ["OLMES", "MMLU-Pro", "BBH", "GPQA-Diamond", "MATH-500", "HumanEval+", "MBPP+", "LiveCodeBench"],
+      "catches": ["generation_quality_gap", "code_syntax_edge_cases", "contamination"]
+    },
+    {
+      "id": "layer4.pass_at_k_diversity",
+      "layer": 4,
+      "tier": "T3",
+      "harness": "inspect-ai",
+      "metrics": ["pass@1", "pass@4", "pass@16", "pass@64", "pass@256", "maj@k", "ast_diversity"],
+      "catches": ["mode_sharpening_collapse", "diversity_loss_under_jepa_or_rl"],
+      "reference": "arXiv:2504.13837"
+    },
+    {
+      "id": "layer5.training_efficiency_isoflop",
+      "layer": 5,
+      "tier": "T0",
+      "harness": "local:profiler",
+      "metrics": ["active_flops_per_step", "peak_memory_ratio_vs_ar", "wall_clock_time_to_target", "small_batch_stability_B16_to_B1024"],
+      "catches": ["hidden_3x_view_overhead", "ema_vram_blowup", "small_batch_sigreg_starvation", "flash_attention_fallback"]
+    },
+    {
+      "id": "layer5.consumer_inference_and_quantization",
+      "layer": 5,
+      "tier": "T2",
+      "harness": "local:evals/diagnostics.py + consumer_bench",
+      "metrics": ["problems_per_gb_streamed", "kv_cache_mb_per_1k_tokens", "active_param_efficiency_tier", "int4_rel_l2_drift", "int4_cos_preservation", "int4_rollout_half_life", "int4_task_drop_bf16_to_q4"],
+      "catches": ["memory_bandwidth_bottleneck", "kv_cache_bloat", "continuous_latent_quantization_fragility", "jagged_chunk_serving_stall"]
+    },
+    {
+      "id": "audio.representation_and_understanding",
+      "layer": 1,
+      "modality": "audio",
+      "tier": "T2",
+      "harness": "hear / superb / x-ares",
+      "benchmarks": ["AudioSet-20K", "AudioSet-2M", "HEAR", "ARCH", "NatHEAR", "X-ARES", "SUPERB", "LibriSpeech", "ESC-50", "VGGSound"],
+      "metrics": ["mAP", "knn_vs_linear_gap", "attentive_probe_acc", "WER", "ER"],
+      "catches": ["cohesion_vs_linear_separability_gap", "reverberation_rir_degradation", "silence_collapse"],
+      "reference": "arXiv:2509.23238, arXiv:2507.02915, arXiv:2609.37798"
+    },
+    {
+      "id": "audio.reasoning_and_hallucination",
+      "layer": 2,
+      "modality": "audio",
+      "tier": "T2",
+      "harness": "inspect-ai / MMAR",
+      "benchmarks": ["MMAU", "MMAR", "AIR-Bench", "AudioCaps", "Clotho", "HalluAudio", "AHA-Eval", "RePOPE-Spk", "PJ-Break"],
+      "catches": ["text_prior_overriding_acoustics", "audio_hallucination", "prosody_jailbreak"],
+      "reference": "arXiv:2609.34407, arXiv:2505.13032"
+    },
+    {
+      "id": "audio.generation_physics_and_efficiency",
+      "layer": 5,
+      "modality": "audio",
+      "tier": "T2",
+      "harness": "fadtk / custom_audio_bench",
+      "benchmarks": ["FAD_inf_CLAP_EnCodec_PANNs", "PESQ", "STOI", "UTMOS", "DNSMOS", "MAESTRO-Onset-Beat-Key", "NSynth", "CREPE-F0"],
+      "metrics": ["frame_rate_hz", "tok_or_vec_per_sec", "bitrate_kbps", "rtf_gpu_and_cpu", "first_packet_latency_ms", "onset_f1", "int4_wer_and_utmos_drop"],
+      "catches": ["slow_feature_transient_erasure", "rvq_token_explosion", "vocoder_phase_ceiling", "audio_quantization_jaggedness"],
+      "reference": "arXiv:2512.07168, arXiv:2509.06926, arXiv:2606.23080"
+    },
+    {
+      "id": "image.fidelity_convergence_and_appearance",
+      "layer": 4,
+      "modality": "image",
+      "tier": "T2",
+      "harness": "adm-eval / rae-eval",
+      "benchmarks": ["ImageNet-256-50K", "ImageNet-512-50K", "CVTG-2K", "MARIO-Eval", "DrawText"],
+      "metrics": ["gFID_unguided", "gFID_guided", "sFID", "rFID", "FD_r6", "EP_FID_at_2", "ocr_word_acc", "cielab_delta_e_color_drift"],
+      "catches": ["high_dim_diffusion_underfit", "decoder_color_and_texture_drift", "ocr_gibberish_collapse", "late_stage_repa_conflict"],
+      "reference": "arXiv:2510.11690, arXiv:2605.18324, arXiv:2601.16208"
+    },
+    {
+      "id": "image.compositional_and_human_pref",
+      "layer": 4,
+      "modality": "image",
+      "tier": "T3",
+      "harness": "geneval / dpg-bench / hpsv2",
+      "benchmarks": ["GenEval", "GenEval-2", "DPG-Bench", "T2I-CompBench++", "OneIG-Bench", "HPSv2", "ImageReward"],
+      "metrics": ["geneval_score", "dpg_score", "counting_and_spatial_acc", "hpsv2", "seconds_per_image_w4a4_and_mlx_int4", "peak_vram_gb"],
+      "catches": ["spatial_structure_loss", "object_counting_blur", "quantization_visual_degradation"],
+      "reference": "arXiv:2512.10794, arXiv:2511.13019, arXiv:2411.05007"
+    },
+    {
+      "id": "trimodal.omni_reasoning_and_alignment",
+      "layer": 2,
+      "modality": "text+image+audio",
+      "tier": "T3",
+      "harness": "inspect-ai / mteb / custom_omni",
+      "benchmarks": ["OmniBench", "WorldSense", "Daily-Omni", "MS-COCO-5K", "Flickr30k", "AudioCaps", "Clotho"],
+      "metrics": ["omni_joint_acc", "modality_ablation_delta_AV_vs_A_vs_V_vs_T", "centroid_modality_gap", "retrieval_R1", "unified_encoder_vram_savings"],
+      "catches": ["modality_dominance_shortcut", "isotropic_sigreg_cross_modal_collapse", "contrastive_cone_gap"],
+      "reference": "arXiv:2610.24681, arXiv:2611.41048, arXiv:2409.15272, arXiv:2505.17862"
+    }
+  ]
+}

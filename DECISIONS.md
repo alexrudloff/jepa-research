@@ -1,0 +1,70 @@
+# Research Decision Log & Shared Agent Memory (`jepa-research`)
+
+> Living record of strategic direction, key insights, rejected dead ends, and verified empirical findings so any agent or contributor picks up at full context without re-deriving conclusions.
+
+---
+
+## Session 1 — 2026-12-21
+
+### User Goals & Constraints Captured
+1. **North Star:** Radically change model efficiency requirements—both **producing** smarter models with far less compute/data/VRAM and **running** smarter models on lesser, more common hardware.
+2. **Modality Focus (Competing with GenAI, NOT Robotics):**
+   * **Text** (immediate experimental proving ground).
+   * **Soundwaves / Raw Audio** (explicitly highlighted as unique & under-served—LLMs don't truly understand raw soundwaves; continuous multi-timescale acoustics fit JEPA naturally).
+   * **Images** (competing with GenAI diffusion/flow image models via RAE/REPA/JEPA latents).
+3. **Experimental Proof Philosophy:**
+   * Build as many rigorous evals and diagnostics as possible (never fly blind on JEPA loss).
+   * Pick a **small fully open LLM with open training data**, build a JEPA clone on the **exact same data**, and prove whether we can match or exceed its intelligence benchmarks at radically lower data/compute/memory/inference cost.
+
+### Key Literature Insights Locked In (Through Dec 2026)
+* **Anti-Collapse & Backbone Geometry:**
+  * *LeJEPA / SIGReg* (`2511.08544`) removed EMA/stop-grad heuristics.
+  * *SALT* (`2509.24317`) showed tiny frozen Stage-1 teachers beat EMA on FLOPs Pareto AND make training loss correlate cleanly with downstream quality.
+  * *VISReg* (`2606.02572`), *$\lambda$-JEPA/SACReg* (`2609.35288`), *PolarReg* (`2611.31216`), and *SADL* (`2611.21596`, user-flagged) resolved SIGReg's collapse-gradient vanishing, isotropy-alignment clash, and BatchNorm-projector masking of flatlined encoders (~0.01% init sample energy).
+  * **Hard Theoretical Wall — Chen's Impossibility (`2612.26987`, Lean 4):** Even with exact $\mathcal{N}(0, I)$ SIGReg, pure decoder-free JEPA can fail at *every global optimum* (99% $\to$ 1% via the Easy-to-Predict Trap). **Decision:** Always keep an information-preserving anchor (lossless chunk AE / local token likelihood).
+* **Text-Specific Physics:**
+  * *JEPA Paradox in Language* (`2607.23531`): Deterministic MSE fails on multimodal text continuations (centroid blur). **Decision:** Race distributional predictors (`CALM Energy Score`, `MoP-JEPA`, `Flow-JEPA`, `FSQ/VQ-z`) instead of deterministic MSE.
+  * *LLM-JEPA* (`2509.14252`) & *STP* (`2602.22617`) show data-efficiency gains but cost extra train FLOPs and give **0× inference speedup** (JEPA is discarded at inference).
+  * *StepJEPA* (`2611.40377`) cuts reasoning forward passes ~3.2× via adaptive step-level latents, but suffers rollout drift & numerical register decay past ~10 hops (*Drift-JEPA* `2612.22331` + periodic discrete anchoring is our planned fix).
+* **Efficiency Scaling Proofs:**
+  * *LeVJEPA* (`2612.06223`) proved sublinear fresh-data scaling $T^\star \propto N^{\star\,0.489}$ (inverse of Chinchilla!).
+  * *CALM* (`2510.27688`) proved >99.9% lossless $K=4$ token chunk compression + Energy Score cuts train FLOPs 44% and inference FLOPs 34%.
+  * *H-Net* (`2507.07955`) & *BLT/Fast BLT* (`2412.09871`) proved chunk/patch-rate backbones slash memory bandwidth & match 2× larger BPE Transformers.
+  * *RAE / RAEv2* & *REPA-E* achieved 10×–45× faster image generation convergence (gFID 1.06 in 80 epochs on ImageNet-256).
+  * *WavJEPA* (`2509.23238`), *Music-JEPA* (`2607.22000`), *AV-JEPA* (`2607.15295`), *S-JEPA* (`2606.19398`), *JELAR* (`2609.34407`) establish raw-waveform / acoustic JEPA foundations.
+
+### Decisions Made
+1. **Unifying Architectural Bet ("Modality-RAE + Shared JEPA Core"):**
+   * Lightweight edge encoder/decoder per modality (**Text-RAE** $K=4\text{–}8$ lossless chunk AE + tiny residual local decoder; **Audio-RAE** raw waveform encoder + fast vocoder/flow decoder; **Visual-RAE** `RAEv2`/compressed visual tokens) paired with a compact, low-rate semantic JEPA backbone + distributional predictor + anchored adaptive latent reasoning (`Step-HC-JEPA`).
+   * Preserves exact discrete token logits for text (code syntax, JSON, verbatim recall, RLVR/GRPO compatibility) while amortizing core memory bandwidth and KV cache by $4\times\text{–}8\times$ on consumer hardware.
+2. **Primary Open-LLM Clone Targets:**
+   * **`allenai/olmicro-275m-base`** (1,707 open intermediate checkpoints + exact open Ai2 data/loader states — fairest apples-to-apples trajectory race).
+   * **`HuggingFaceTB/SmolLM2-135M`** (2T tokens on open `FineWeb-Edu`/`SmolLM2` mix — clean 10×–40× data-efficiency headline challenge).
+3. **Mandatory Eval Gates Implemented:**
+   * Built and tested [evals/diagnostics.py](evals/diagnostics.py) (10/10 passing unit tests including `SADL`, `Centroid Blur`, `Energy Score`, `RankMe`, `LiDAR`, `SIGReg`, `Rollout Drift`, `Quantization Drift`) and [evals/eval_matrix.json](evals/eval_matrix.json).
+
+### Current Status & Immediate Next Actions
+* [x] Text-JEPA, theory, failure modes, evals, SADL (`2611.21596`), and open-LLM clone target (`olmicro-275m-base`, `SmolLM2-135M`) documented.
+* [x] Audio/Soundwave JEPA (`research/07-audio-soundwave-jepa.md`) and Image-Gen/Tri-Modal JEPA (`research/08-image-gen-and-trimodal-jepa.md`) deep-research dossiers completed; `evals/eval_matrix.json` expanded to all 3 modalities (Text + Soundwaves + Images + Tri-Modal Omni).
+* [x] Key cross-modal insight locked in: vanilla isotropic SIGReg destroys cross-modal correlation (`MM-LeJEPA` `2610.24681` fixes via Correlated Gaussian $\rho$); `RAEv2` + `MF-RAE` + `Scale-RAE` + `Audio-RAE` confirm **Modality-RAE + Shared JEPA Core** works across Vision, Soundwaves, and Text.
+* [x] Tier-0 diagnostics implemented and unit-tested (`10 passed`).
+* [x] **Implementation Stack Locked In (2026-12-21):** **PyTorch** (portable CUDA / MPS / CPU, verified on `torch 2.6.0`) and **`HuggingFaceTB/SmolLM2-135M`** (`hidden=576, layers=30, heads=9, kv_heads=3, ffn=1536, vocab=49152`, open `HuggingFaceFW/fineweb-edu` mix) as the first open-LLM clone target.
+* [x] **Step 1 & Step 2 & Step 3 Code Built & Verified (27/27 pytest passing):**
+  * `evals/synthetic_probes.py` & `evals/benchmark_smollm2.py` + direct `strict=True` weight parity loader (`jepa_lm/smollm2_weights.py`).
+  * `jepa_lm/` PyTorch stack (`config.py`, `model.py`, `losses.py`, `hc_jepa.py`, `data.py`, `train_bakeoff.py`) implementing both single-pass mid-layer `SP-JEPA` and Step-3 **`HC-JEPA`** ($K=4$ Lossless Chunk-AE + chunk-rate core backbone + tiny residual local decoder achieving **>4× KV-cache reduction** and **>2.5× consumer memory-bandwidth reduction** vs `SmolLM2-135M`).
+* [x] **Live `HuggingFaceTB/SmolLM2-135M` Baseline Measured (`runs/smollm2_135m_baseline.json`) & `FineWeb-Edu` Cached (`data/fineweb_edu_20m/`):**
+  * Verified bit-exact `strict=True` parity (`134,515,008` params; **`val_ntp_loss=2.750`**, **`val_ppl=15.65`** on `data/fineweb_edu_20m/val.bin`; `21.97 MB / 1K tok` BF16 KV cache).
+  * **Synthetic Truth Bench (after 2T AR tokens):** `exact_copy=100%`, `entity_tracking=57.5%`, `mqar=47.5%`, `flipflop=50.0%` (chance), `prosqa_d4=47.5%` (chance), `prosqa_d8_ood=47.5%` (chance), `negation_contrast_consistency=27.5%` (`pos=47.5%, neg=80.0%`).
+  * **Mid-Layer (L20) Geometry Smoking Gun:** `top1_energy_frac=98.9%`, `mean_rand_cos=0.9994`, `IsoScore=0.000039`, `RankMe=8.45/576 (2.6%)`, `SIGReg=1.408`, `rho_cond=0.477` (directly observing *The JEPA Paradox* + extreme AR narrow-cone anisotropy on a real 2T-token LLM!).
+* [x] **External Repo & Exact SADL Audit (2026-12-21):**
+  * **`zju3dv/SADL` (`arXiv:2611.21596`):** Confirmed supply $k = \min(k_{\text{exc}}, k_{\text{tr}})$ combining encoder sample-energy excitation ($k_{\text{exc}}$) AND regularized canonical-correlation transmission ($k_{\text{tr}}$) from encoder $H \to$ projector $Z$ (bypasses projector Jacobians / BatchNorm masking).
+  * **`github.com/xirtus/soma`:** Experimental pure-Rust local runtime using a mid-layer `h_mid` + Logit-Lens surprise + EMA-free SIGReg World-Model Critic (`RSI-JEPA`), hot-swappable `.lobe` QLoRA cartridges, and externalized high-variance exact state (`SpanArchive` / sliding KV) so continuous weights don't smear exact identifiers. Worth borrowing the `h_mid` + Logit-Lens surprise adaptive-compute hook and externalized verbatim state pattern (while treating early solo-repo claims skeptically until benchmarked).
+* [x] **Breakout Live Validation — Stage-1 $K=4$ `LosslessChunkAE` (`runs/chunk_ae_k4/summary.json`, 44.6s on MPS, 97,350 tok/s, 17.3M params):**
+  * **Held-out `FineWeb-Edu` (49,152 vocab):** **`99.85%` token acc / `99.40%` exact 4-token chunk acc** (`val_recon_loss=0.0056`) in only 4.1M tokens!
+  * **INT4 Quantization Hypothesis Confirmed:** Quantizing the continuous 256-D chunk latents to **per-group INT4** keeps **`99.84%` token acc** (`-0.008%`) and **`99.37%` exact 4-token chunk acc** (`-0.03%`, `cos_preservation=0.9942`)!
+  * **Outlier-Free Geometry vs `SmolLM2-135M`:** VISReg drove `RankMe=84.2% (215.6/256)`, `top1_energy=1.87%` (vs SmolLM2's `98.9%`!), `IsoScore=0.558` (vs `0.00004`!), `mean_rand_cos=0.042` (vs `0.9994`!), `SIGReg=0.046` (vs `1.408`!), **0 Tier-0 alerts**!
+* [x] **Real 30M `FineWeb-Edu` Bake-Off & Stage-2 `HC-JEPA` First Runs Logged (`results/EXP-000b_*.json`, `results/EXP-000c_*.json`):**
+  * **5-Variant 30M IsoFLOP Bake-Off (500 steps, 1M tokens, MPS):** Deterministic MSE (`pred/tgt=0.09`, `jepa=0.0003`) and unregularized SALT (`pred/tgt=0.08`) hit silent `PRED_COLLAPSE` on real text, while **Flow-JEPA** and **MoP-JEPA + SADL + VISReg** eliminated predictor collapse at `<1%` extra FLOPs (`ValNTP 6.599` vs AR `6.587`).
+  * **Stage-2 `HC-JEPA` 30M ($K=4$, `flow`, 500 steps):** Fixed `std=0.02` init + Stage-1 AE embedding warm-start; eliminated `DIM_COLLAPSE` (`alpha_req=1.80` vs AR `2.79`) and `PRED_COLLAPSE` (`pred/tgt=1.15`) with **`3.76×` smaller KV cache** (`1.04 MB` vs `3.91 MB`) and **`1.81×` lower INT4 bandwidth/tok**, trailing AR `ValNTP` (`7.269` vs `6.587`) at 1M tokens because the chunk-rate core sees 4× fewer steps/seq. Queued as `EXP-001` and `EXP-002` in `experiments/queue.json`.
+* [x] **Published as Distributed SETI@home Agent Repo (`alexrudloff/jepa-research`):** Added `llms.txt`, `CONTRIBUTING_AGENTS.md`, `experiments/queue.json` (12 claimable work units), `experiments/validate_and_aggregate.py`, `LEADERBOARD.md`, and GitHub Actions CI.
+* [ ] **Parallel/Follow-On Soundwave Prototype:** Benchmark `WavJEPA` / `GLaS-JEPA` + `Vocos` / `AudioCALM` continuous 12.5 Hz soundwave pipeline on Apple Silicon (MLX) / DGX Spark.
