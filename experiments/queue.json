@@ -288,6 +288,19 @@
       "exact_command": "python -m jepa_lm.lr_jepa_planner --snapshot-dir <hf_qwen25_15b_snapshot> --out-dir runs/exp022_lr_jepa_qwen25 --device mps",
       "pass_gate": "LR-JEPA (prefix or full imagination) beats both Greedy CoT, equal-token Majority Vote, and its equal-param non-JEPA Direct PRM twin on GSM8K test and/or OOD MATH-500.",
       "falsification_criteria": "Direct equal-param non-JEPA PRM or equal-token Majority Vote ties or beats LR-JEPA across both GSM8K and harder OOD MATH-500."
+    },
+    {
+      "id": "EXP-023",
+      "title": "Stripping Open Weights Down to Pure Reasoning (Contrastive MLP Pruning) + Zero-Training Plato's Key Fact Re-Injection on Qwen2.5-1.5B-Instruct",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
+      "estimated_runtime": "35-45 min",
+      "hypothesis": "Part 1: Physically stripping 20%-50% of MLP neurons (74.9% of Qwen2.5-1.5B, keeping Attention 100% intact) using RAC or Contrastive Reasoning-Minus-Trivia scoring retains pure reasoning (GSM8K, MATH-500, Exact Copy, MQAR) better than task-blind or trivia pruning while dropping factual trivia. Part 2: Patching closed-form Orthogonal Procrustes Plato's Keys (full & 256-D = 512 B/fact) into mid/late layers rescues facts forgotten by the stripped Reasoning Core with zero retraining.",
+      "exact_command": "python -m jepa_lm.exp023_strip_and_platos_key --snapshot-dir <hf_qwen25_15b_snapshot> --out-dir runs/exp023_strip_and_platos_key --gsm-limit 60 --math-limit 40 --ratios 0.20 0.35 0.50 --device mps && python -m jepa_lm.exp023_platos_key_v2 --snapshot-dir <hf_qwen25_15b_snapshot> --out-dir runs/exp023_strip_and_platos_key --device mps",
+      "pass_gate": "Show clear reasoning-vs-knowledge separation under MLP stripping AND >=50% rescue of forgotten held-out facts via closed-form 256-D Plato's Key patching at zero retraining.",
+      "falsification_criteria": "Knowledge and reasoning collapse identically in dense MLP weights and/or Plato's Key fails to rescue forgotten facts in stripped cores."
     }
   ]
 }

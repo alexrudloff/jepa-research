@@ -267,17 +267,20 @@ class Qwen2ForCausalLM(nn.Module):
         past_kv: KVCache | None = None,
         return_hidden: bool = False,
         only_last_logits: bool = True,
+        positions: torch.Tensor | None = None,
+        attn_mask: torch.Tensor | None = None,
     ) -> SimpleNamespace:
         bsz, seq_len = input_ids.shape
         past_len = past_kv[0][0].shape[2] if past_kv is not None else 0
-        positions = torch.arange(past_len, past_len + seq_len, device=input_ids.device)
+        if positions is None:
+            positions = torch.arange(past_len, past_len + seq_len, device=input_ids.device)
         x = self.embed_tokens(input_ids)
         cos, sin = _rope_cos_sin(positions, self.cfg.head_dim, self.cfg.rope_theta, x.dtype)
 
         new_kv: KVCache = []
         for i, layer in enumerate(self.layers):
             pkv = past_kv[i] if past_kv is not None else None
-            x, lkv = layer(x, cos, sin, past_kv=pkv)
+            x, lkv = layer(x, cos, sin, past_kv=pkv, attn_mask=attn_mask)
             new_kv.append(lkv)
 
         h_norm = self.norm(x)
