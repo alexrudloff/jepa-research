@@ -196,6 +196,10 @@ def _score_continuations_batched(
             sum_lps.append(float(tok_lps.sum().item()))
             exact_matches.append(bool(torch.equal(preds[bi, cs - 1 : ce - 1], tgt)))
 
+        del logits, log_probs, preds, inp
+        if device.type == "mps" and ((start // batch_size) + 1) % 20 == 0:
+            torch.mps.empty_cache()
+
     return sum_lps, exact_matches
 
 

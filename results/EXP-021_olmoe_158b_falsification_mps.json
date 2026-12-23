@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-021",
+  "run_name": "olmoe_1b_7b_158b_jepa_vs_nonjepa_falsification_mps",
+  "date_utc": "2026-12-23T16:00:00Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "Dynamic TQ1_0 (block-256, 1.6875 bpw) 1.58-bit ternary on all 3,072 routed MoE expert matrices (93.11% of params), BF16 attn/embed/routers"
+  },
+  "model_summary": {
+    "architecture": "Official allenai/OLMoE-1B-7B-0924 (16L, 64 routed experts top-8, 6.92B total / 1.3B active) compressed O(1)-layer-at-a-time via FWHT Hadamard GEMM + TQ1_0 block-256 ternary STE (13.20 GB BF16 -> 2.21 GB mixed / 1.55 GB INT4-other; 1,296.0 MB packed MoE experts, 0.0 unpack error)",
+    "params": 6919161856,
+    "moe_expert_params": 6442450944,
+    "bf16_total_mb": 13197.25,
+    "tq1_158b_moe_mb": 1296.0,
+    "tq1_total_bf16_other_mb": 2205.25,
+    "tq1_total_int4_other_mb": 1551.73,
+    "compression_vs_bf16_mixed": 5.98,
+    "compression_vs_bf16_int4_other": 8.5,
+    "kv_cache_mb_per_1k_bf16": 128.0
+  },
+  "compute_accounting": {
+    "steps": 1600,
+    "steps_per_layer": 100,
+    "num_layers": 16,
+    "calibration_tokens": 49152,
+    "wall_clock_sec": 1126.03,
+    "step_flop_overhead_vs_ar": 1.0,
+    "total_active_flops": 3.5e+15,
+    "tokens_seen": 3276800
+  },
+  "metrics": {
+    "headline": "FALSIFIED (KILL GATE TRIGGERED): At identical 1.58-bit TQ1_0 size on OLMoE-1B-7B (13.2 -> 2.2 GB), JEPA-guided layerwise recovery (35.60 PPL, LAMBADA 15.6%, MQAR 47.5%, L15 MSE 0.217) was CRUSHED by pure non-JEPA Hadamard + full-space MSE + Router-KL (18.95 PPL, L15 MSE 0.057) — proving pretrained layerwise compression needs full-residual fidelity, not low-rank JEPA projection",
+    "val_ntp_loss": 3.5723,
+    "val_ppl": 35.6,
+    "bf16_teacher_val_ppl": 10.352,
+    "bf16_teacher_avg5_acc": 0.6804,
+    "bf16_teacher_lambada_acc": 0.734,
+    "bf16_teacher_exact_copy_acc": 1.0,
+    "bf16_teacher_mqar_acc": 1.0,
+    "ptq_rtn_158b_val_ppl": 7433.33,
+    "ptq_rtn_158b_avg5_acc": 0.3896,
+    "ptq_rtn_158b_lambada_acc": 0.0,
+    "ptq_rtn_158b_exact_copy_acc": 0.25,
+    "ptq_hadamard_158b_val_ppl": 38.896,
+    "ptq_hadamard_158b_avg5_acc": 0.5004,
+    "ptq_hadamard_158b_lambada_acc": 0.202,
+    "ptq_hadamard_158b_exact_copy_acc": 1.0,
+    "ptq_hadamard_158b_mqar_acc": 0.675,
+    "non_jepa_hadamard_mse_router_val_ntp": 2.942,
+    "non_jepa_hadamard_mse_router_val_ppl": 18.953,
+    "non_jepa_l15_rel_mse": 0.0571,
+    "jepa_hadamard_crossdepth_router_val_ppl": 35.6,
+    "jepa_hadamard_crossdepth_router_avg5_acc": 0.512,
+    "jepa_hadamard_crossdepth_router_lambada_acc": 0.156,
+    "jepa_hadamard_crossdepth_router_exact_copy_acc": 1.0,
+    "jepa_hadamard_crossdepth_router_mqar_acc": 0.475,
+    "jepa_l15_rel_mse": 0.2169,
+    "tq1_layer0_packed_mb": 81.0,
+    "tq1_max_abs_unpack_err": 0.0
+  },
+  "tier0_health": {
+    "layer_measured": 8,
+    "backbone_rankme_ratio": 0.4682,
+    "backbone_top1_energy_frac": 0.8927,
+    "backbone_isoscore": 0.00012,
+    "backbone_sigreg": 0.3982,
+    "alerts": [
+      "ANISOTROPY: teacher_L8_isoscore=0.00012 < 0.05 (89.3% top-1 outlier cone)"
+    ]
+  },
+  "verdict": "falsified",
+  "command": "python -m jepa_lm.exp021_moe_ternary --snapshot-dir <hf_olmoe_snapshot> --out-dir runs/exp021_olmoe_158b_falsification --num-cal-seqs 96 --num-val-seqs 128 --seq-len 512 --steps-per-layer 100 --batch-size 4 --lr 3e-4 --downstream-limit 500 --synth-limit 40 --device mps",
+  "notes": "First-class negative/falsified result designed to separate true JEPA gains from pure 1.58-bit quantization gains on a real 6.9B 64-expert MoE (allenai/OLMoE-1B-7B-0924). Four equal-byte-size (1,296 MB TQ1_0 MoE experts, 0.0 unpack error) arms were tested strictly O(1)-layer at a time: (0) BF16 ceiling: 10.352 PPL, 68.04% Avg5, 73.4% LAMBADA, 100% ExactCopy/MQAR (and exposed an 89.3% Top-1 outlier cone at Layer 8). (1a) Zero-train RTN TQ1_0 PTQ collapsed to 7,433.3 PPL (38.96% Avg5, 0% LAMBADA, 25% ExactCopy). (1b) Zero-train FWHT Hadamard + TQ1_0 PTQ cut PPL 192x to 38.896 (50.04% Avg5, 20.2% LAMBADA, 100% ExactCopy, 67.5% MQAR). (2) Best Non-JEPA Layer-Streaming Control (Hadamard + full-space normalized MSE + next-layer MoE Router-KL, 100 steps/layer) cut PPL more than in half to 18.953 (L15 rel MSE 0.0571; note its downstream eval was interrupted by macOS OOM 137 prior to the batch_size=8 memory fix, after ValPPL=18.953 already settled the kill gate). (3) Novel JEPA-Guided Arm (identical format/steps/Hadamard/Router-KL, steering ~75% of ternary gradient budget through a zero-bias frozen Cross-Depth Future-Latent JEPA critic predicting H_L(t+1,2,4)) scored 35.600 PPL (+87.8% worse than Arm 2, L15 MSE 0.2169 = 3.8x worse) and degraded LAMBADA (15.6% vs 20.2% PTQ) and MQAR (47.5% vs 67.5% PTQ). Key scientific lesson: On an already-pretrained frozen Transformer, downstream layers rely on the full 2,048-D residual stream (syntax, associative recall, scale); projecting ternary gradients through a low-rank 384-D JEPA subspace starves the remaining 1,664 dimensions and compounds drift across depth. Engineering bonus caught along the way: (a) replacing a 10-step Python FWHT butterfly loop with a cached orthogonal Hadamard BLAS GEMM sped up MPS MoE forward ~50x, and (b) detaching alpha inside w_scaled = w / alpha.detach() fixed an inverted scale gradient sign in LSQ/ParetoQ ternary STE."
+}

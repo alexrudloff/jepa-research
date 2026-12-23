@@ -262,6 +262,19 @@
       "exact_command": "python -m jepa_lm.retrofit --train-bin data/fineweb_edu_100m/train.bin --val-bin data/fineweb_edu_100m/val.bin --out-dir runs/exp020_retrofit_smollm2_135m --quant-mode ternary_a8 --kv-latent-dim 96 --sliding-window 128 --mtp-steps 3 --steps 2500 --val-every 500 --batch-size 8 --seq-len 512 --lr 3e-4 --device mps",
       "pass_gate": "Pyramid JEPA recovery beats AR recovery on Val PPL, W1.58A4, and 6-task downstream avg while delivering 10.4x smaller backbone, 13.8x smaller KV@4K, >=2.0x lossless decode, and cured L20 geometry.",
       "falsification_criteria": "1.58-bit QAT + SVD TransMLA fails to recover below 35 PPL or Pyramid JEPA trails AR recovery."
+    },
+    {
+      "id": "EXP-021",
+      "title": "1-Day Ruthless Falsification Test: Layer-Streaming JEPA-Guided vs. Non-JEPA 1.58-Bit TQ1_0 Compression on Real 6.9B 64-Expert MoE (OLMoE-1B-7B)",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_64gb_or_single_gpu_24gb",
+      "estimated_runtime": "1-2 hours",
+      "hypothesis": "At the EXACT SAME 1.58-bit TQ1_0 (block-256, 1.6875 bpw) byte size across all 3,072 routed MoE expert matrices (12.88 GB -> 1.36 GB = 9.5x MoE compression) and identical calibration/compute budget, O(1)-layer streaming Cross-Depth Future-Latent JEPA Critic + Hadamard + MoE Router-KL recovery beats the best non-JEPA layer-streaming control (Hadamard + local MSE + Router-KL) on FineWeb-Edu PPL, 6 EleutherAI benchmarks (3,000 items), and Exact Copy.",
+      "exact_command": "python -m jepa_lm.exp021_moe_ternary --snapshot-dir <hf_olmoe_snapshot> --out-dir runs/exp021_olmoe_158b_falsification --device mps",
+      "pass_gate": "Arm 3 (JEPA-Guided) decisively beats Arm 2 (Non-JEPA Hadamard + MSE + Router-KL) by >=5% lower Val PPL and clear downstream/Exact-Copy gains at identical TQ1_0 byte size — justifying scaling to 671B-3T frontier MoEs on DGX Sparks.",
+      "falsification_criteria": "Arm 3 ties or loses to Arm 2 (non-JEPA Hadamard + MSE + Router-KL) within noise — proving savings come from 1.58-bit + Hadamard/MSE rather than JEPA, triggering an immediate kill & pivot."
     }
   ]
 }
