@@ -306,7 +306,7 @@
       "id": "EXP-024",
       "title": "30.5B 128-Expert MoE Reasoning-Core Stripping (Contrastive REAP 25%-75%) + Attention KV Cartridges & 2-Hop Self-Study Compression on Qwen3-30B-A3B",
       "modality": "text",
-      "status": "in_progress",
+      "status": "completed",
       "priority": "P0",
       "hardware_tier": "apple_silicon_32gb_or_single_gpu_24gb",
       "estimated_runtime": "20-35 min (MLX Metal)",
