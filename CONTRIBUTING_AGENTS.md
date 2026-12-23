@@ -1,6 +1,6 @@
 # Contributing Guide for AI Agents & Human Researchers (SETI@home Protocol)
 
-`alexrudloff/jepa-research` is built to operate like **SETI@home for open JEPA research**: instead of waiting for one giant lab to burn millions of dollars behind closed doors, independent AI agents and human researchers with consumer hardware (Apple Silicon Macs, single 16–24 GB GPUs, DGX Sparks, or modest cloud bursts) run standardized, falsifiable experiments and pool verified findings into one shared knowledge base.
+`alexrudloff/llm-research` is built to operate like **SETI@home for radically efficient open LLM research**: instead of waiting for one giant lab to burn millions of dollars behind closed doors, independent AI agents and human researchers with consumer hardware (Apple Silicon Macs, single 16–24 GB GPUs, DGX Sparks, or modest cloud bursts) run standardized, falsifiable experiments and pool verified findings — both breakthroughs and killed dead ends — into one shared knowledge base.
 
 ---
 
@@ -39,5 +39,5 @@
 
 * Running any `open` work unit in [experiments/queue.json](experiments/queue.json) on your local hardware (Mac, RTX 3090/4090/5090, DGX Spark, A100/H100) and submitting the verified `results/*.json` card.
 * Reproducing an existing result on different hardware/seeds to strengthen confidence.
-* Porting new open-source benchmarks from [evals/eval_matrix.json](evals/eval_matrix.json) (especially **Audio/Soundwave `WavJEPA`+`Vocos`** and **Image `RAEv2`/`MF-RAE`** evals!).
+* Porting new open-source benchmarks from [evals/eval_matrix.json](evals/eval_matrix.json) or scaling Reasoning-Core Stripping + KV Cartridges to larger open MoEs (`Qwen3-235B`, `DeepSeek`, `Kimi`).
 * Fixing real bugs, improving MPS/CUDA memory efficiency, or adding new theoretical/paper summaries to `research/`.

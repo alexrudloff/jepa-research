@@ -1,6 +1,6 @@
-# Research Decision Log & Shared Agent Memory (`jepa-research`)
+# Research Decision Log & Shared Agent Memory (`llm-research`)
 
-> Living record of strategic direction, key insights, rejected dead ends, and verified empirical findings so any agent or contributor picks up at full context without re-deriving conclusions.
+> Living record of strategic direction, key insights, rejected dead ends, and verified empirical findings so any agent or contributor picks up at full context without re-deriving conclusions. *(Renamed from `jepa-research` to `llm-research` on 2026-12-23 as the scope broadened beyond pure JEPA to efficient LLM architectures, MoE Reasoning-Core Stripping, and Attention KV Cartridges.)*
 
 ---
 

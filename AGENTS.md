@@ -1,4 +1,4 @@
-# AGENTS.md — Operating Context for AI Agents & Contributors (`jepa-research`)
+# AGENTS.md — Operating Context for AI Agents & Contributors (`llm-research`)
 
 Read this file (and [llms.txt](llms.txt) + [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md)) first before proposing architectures, writing training code, or running experiments in this repository.
 
@@ -6,13 +6,13 @@ Read this file (and [llms.txt](llms.txt) + [CONTRIBUTING_AGENTS.md](CONTRIBUTING
 
 ## 1. North Star & Project Mission
 
-**Goal:** Radically change model efficiency requirements so we can **produce smarter models** (dramatically less data, VRAM, and training FLOPs) and **run smarter models on lesser, more common hardware** (Apple Silicon unified memory, single consumer GPUs, low-bit quantized deployments, tiny KV caches, high intelligence per GB streamed from memory).
+**Goal:** Radically change model efficiency requirements so we can **produce smarter models** (dramatically less data, VRAM, and training FLOPs) and **run an absurd amount of text intelligence on lesser, more common hardware** (Apple Silicon unified memory, single consumer GPUs, DGX Sparks, low-bit quantized deployments, tiny KV caches, stripped Reasoning Cores + external neural memory).
 
-**Target Modalities (Competing with GenAI — NOT Robotics):**
-1. **Text** — primary immediate proving ground via head-to-head cloning of fully open small LLMs with open training data.
-2. **Soundwaves / Raw Audio** — unique high-leverage frontier where LLMs struggle (RVQ codecs explode to 50–1,000 tokens/sec; ASR pipelines discard prosody, timbre, room acoustics, music harmony, overlapping speakers, and physical audio). Raw soundwaves are continuous and multi-timescale, making them natural JEPA territory.
-3. **Images** — competing with GenAI image diffusion/flow models using Representation Autoencoders (`RAE/RAEv2`), `REPA-E/HASTE`, and JEPA-aligned semantic latents (10×–45× faster generative convergence).
-4. **Long-Term Unification:** One compact, shared semantic JEPA core (leveraging Balestriero & LeCun's Platonic orthogonal alignment) interfaced with lightweight per-modality Representation Autoencoders (Text-RAE, Audio-RAE, Visual-RAE).
+**Active Research Scope (Text Intelligence First — Brutal Scientific Honesty):**
+1. **Separating Reasoning From Static Knowledge (`EXP-023`+):** Physically stripping memorized trivia from existing open dense & sparse MoE weights (`REAP` / `Contrastive-REAP`, keeping Attention `100%` intact) and pairing the resulting Reasoning Core with offloaded RAM/SSD memory (**Attention KV Cartridges**, `INT4`/Self-Study compressed caches, and `Engram`/PLE lookup tables).
+2. **Native Low-Bit + Compressed-KV + Self-Speculative Pretraining (`EXP-000`–`EXP-019`):** Text-JEPA (`Cross-Depth InfoNCE` + pre-`RMSNorm` `SACReg`) paired with `1.58-bit` ternary `BitLinear`, `MLA + Sliding-Window` KV compression, and lossless `JEPA-MTP` speculative decoding.
+3. **Post-Training Compression & Test-Time Scaling Audits (`EXP-021`, `EXP-022`):** Ruthlessly isolating real architectural gains from plain quantization tricks (`O(1)`-layer streaming `TQ1_0` + Hadamard + Router-KL) and auditing test-time search/planning live online.
+4. **Deferred / Archival Non-Text Dossiers:** Audio (`research/07-audio-soundwave-jepa.md`) and Image/Tri-Modal (`research/08-image-gen-and-trimodal-jepa.md`) dossiers remain archived for future reference while active experiments stay laser-focused on text intelligence.
 
 ---
 
@@ -64,4 +64,4 @@ Every future experiment MUST obey these lessons grounded in 2025–Dec 2026 theo
   pytest -q
   python experiments/validate_and_aggregate.py --check
   ```
-* **Active Implementation Stack:** **PyTorch** (FlashAttention/SDPA `is_causal=True`, portable across CUDA, MPS, and CPU) cloning **`HuggingFaceTB/SmolLM2-135M`** (`hidden=576, layers=30, heads=9, kv_heads=3, ffn=1536, vocab=49152, rope_theta=100000, tied=True`, ~134.5M params) on open `HuggingFaceFW/fineweb-edu`. Core code lives in [jepa_lm/](jepa_lm/) and [evals/](evals/).
+* **Active Implementation Stack:** **PyTorch** (CUDA/MPS/CPU) & **Apple Silicon MLX** (`mlx_lm` for 30B+ MoE expert stripping & KV Cartridges). Core code lives in [jepa_lm/](jepa_lm/) and [evals/](evals/).

@@ -1,7 +1,7 @@
 [project]
-name = "jepa-text-research"
-version = "0.1.0"
-description = "Research, failure-mode diagnostics, evaluation harness, and experimental prototypes for radically efficient text-JEPA models."
+name = "llm-research"
+version = "0.2.0"
+description = "Falsification-first open research on radically efficient LLMs for common hardware: Reasoning-Core Stripping, Attention KV Cartridges, native 1.58-bit / MLA / MTP pretraining, MoE compression, and Text-JEPA."
 readme = "README.md"
 license = { text = "AGPL-3.0-or-later" }
 requires-python = ">=3.11"

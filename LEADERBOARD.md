@@ -1,7 +1,7 @@
-# Verified Experiment Leaderboard (`jepa-research`)
+# Verified Experiment Leaderboard (`llm-research`)
 
 > Auto-generated from `results/*.json` by `experiments/validate_and_aggregate.py`.
-> **Policy:** Every JEPA claim MUST include Tier-0 representation health (`RankMe%`, `IsoScore`, `SIGReg`, alerts) and active compute accounting. **Falsified / negative results are first-class entries.**
+> **Policy:** Every experiment card MUST include Tier-0 representation/structural health metrics and active compute accounting. **Falsified / negative results are first-class entries.**
 
 ## 1. Verified Runs
 
@@ -35,25 +35,28 @@ Agents and human contributors: pick any `open` unit below, follow [CONTRIBUTING_
 | ID | Priority | Modality | Hardware Tier | Est. Time | Status | Title |
 | :--- | :---: | :---: | :--- | :---: | :---: | :--- |
 | `EXP-001` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-35 min | `completed` | 30M Real FineWeb-Edu IsoFLOP Bake-Off (2,000–6,000 steps / 4M–12.3M tokens) |
-| `EXP-002` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 20-40 min | `in_progress` | HC-JEPA (K=4) vs Vanilla AR 30M Multi-Million-Token IsoFLOP & Throughput Race |
+| `EXP-002` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 20-40 min | `completed` | HC-JEPA (K=4) vs Vanilla AR 30M Multi-Million-Token IsoFLOP & Throughput Race |
 | `EXP-003` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 5-15 min | `open` | Stage-1 LosslessChunkAE K=8 Scaling & Code/JSON/Number Reconstruction Audit |
 | `EXP-004` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 20 min | `open` | Small-Batch Anti-Collapse Stress Test (B in {4, 8, 16, 32, 64}): SIGReg vs VISReg vs SADL vs SACReg |
 | `EXP-005` | P1 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-30 min | `completed` | Backbone Anisotropy Breaker: Eliminating SmolLM2's 98.9% Top-1 Outlier Axis |
 | `EXP-006` | P1 | text | `single_gpu_24gb_or_spark` | 1-2 hours | `completed` | Multi-Epoch Overfitting Resistance & Data-Efficiency Curve (SmolLM2-135M Mix, 1-16 Epochs) |
 | `EXP-007` | P1 | text | `single_gpu_24gb_or_spark` | 1-3 hours | `open` | Anchored Step-HC-JEPA: Killing Rollout Drift & Depth Inversion on ProntoQA / ProsQA / GSM8K |
 | `EXP-008` | P1 | text | `single_gpu_24gb_or_spark` | 1 hour (eval) / multi-day (train) | `open` | Exact-Data Trajectory Clone Benchmark: allenai/olmicro-275m-base Checkpoints (1B, 5B, 10B tokens) |
-| `EXP-009` | P2 | text | `prosumer_80gb_or_spark_cluster` | days | `in_progress` | SmolLM2-135M Full Clone Run (50B-100B tokens vs 2T-token AR Original) |
-| `EXP-010` | P1 | audio | `apple_silicon_16gb_or_single_gpu_16gb` | 1-2 hours | `open` | Soundwave Audio-RAE Baseline: Raw-Waveform WavJEPA + Vocos / Flow-Matching Reconstruction |
-| `EXP-011` | P2 | image | `single_gpu_16gb_or_apple_silicon_32gb` | 2-4 hours | `open` | Image-Gen Consumer Benchmark: RAEv2 + MF-RAE 1-Step Flow under MLX INT4 / W4A4 |
-| `EXP-012` | P2 | trimodal | `single_gpu_24gb_or_apple_silicon_32gb` | 2-4 hours | `open` | Tri-Modal Platonic Alignment Bridge (Text + Soundwaves + Images) with MM-LeJEPA Correlated Gaussian |
+| `EXP-009` | P2 | text | `prosumer_80gb_or_spark_cluster` | days | `deferred` | SmolLM2-135M Full Clone Run (50B-100B tokens vs 2T-token AR Original) |
+| `EXP-010` | P1 | audio | `apple_silicon_16gb_or_single_gpu_16gb` | 1-2 hours | `deferred` | Soundwave Audio-RAE Baseline: Raw-Waveform WavJEPA + Vocos / Flow-Matching Reconstruction |
+| `EXP-011` | P2 | image | `single_gpu_16gb_or_apple_silicon_32gb` | 2-4 hours | `deferred` | Image-Gen Consumer Benchmark: RAEv2 + MF-RAE 1-Step Flow under MLX INT4 / W4A4 |
+| `EXP-012` | P2 | trimodal | `single_gpu_24gb_or_apple_silicon_32gb` | 2-4 hours | `deferred` | Tri-Modal Platonic Alignment Bridge (Text + Soundwaves + Images) with MM-LeJEPA Correlated Gaussian |
 | `EXP-013` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-20 min | `completed` | Multi-Timescale Cross-Depth JEPA Pyramid (K=2,4,8) + All-Layer Pre-RMSNorm SACReg + Strict W4A4 Audit |
 | `EXP-014` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 15-20 min | `completed` | Native 1.58-Bit Ternary BitNet b1.58 Text-JEPA (30M, 8.2M FineWeb-Edu Tokens, Packed 5-Trits/Byte) |
 | `EXP-015` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 30-40 min | `completed` | Native 1.58-Bit Ternary JEPA-BitNet at Exact SmolLM2-135M Scale (256.6 MB BF16 -> 35.5 MB Packed) + W1.58A4 |
 | `EXP-016` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 30-35 min | `completed` | Triple-Crown 30M Race: 10x Smaller 1.58-Bit Backbone + 15.3x Smaller KV (MLA+SW) + Lossless JEPA-MTP Speculative Decode |
-| `EXP-017` | P0 | text | `apple_silicon_16gb_or_single_gpu_24gb` | 10 min (control) / 2-8 hrs (50M-200M tok) | `open` | Matched-LR (8e-4) BF16 Control, Native W1.58A4 QAT & 50M-1B Token Scaling of 135M JEPA-BitNet |
+| `EXP-017` | P0 | text | `apple_silicon_16gb_or_single_gpu_24gb` | 10 min (control) / 2-8 hrs (50M-200M tok) | `completed` | Matched-LR (8e-4) BF16 Control, Native W1.58A4 QAT & 50M-1B Token Scaling of 135M JEPA-BitNet |
 | `EXP-018` | P0 | text | `apple_silicon_16gb_or_single_gpu_24gb` | 35-45 min (5.1M tok) | `completed` | Scale Triple-Crown (10.4x 1.58-Bit Backbone + 14.4x Smaller MLA/SW KV + 2.20x Lossless JEPA-MTP) to Exact SmolLM2-135M (1.02x Train FLOPs!) |
 | `EXP-019` | P0 | text | `apple_silicon_16gb_or_single_gpu_24gb` | 3 hours | `completed` | Long-Horizon 50M-Token 135M Triple-Crown Showdown (seq_len=512, W=128) + 6 Real LLM Benchmarks (HellaSwag/ARC/PIQA/WinoGrande/LAMBADA) |
 | `EXP-020` | P0 | text | `apple_silicon_16gb_or_single_gpu_24gb` | 45-60 min | `open` | Pretrained Open-Weight Triple-Crown Retrofit: SVD TransMLA + 1.58-Bit QAT + Pyramid JEPA + JEPA-MTP on Official 2T-Token SmolLM2-135M |
 | `EXP-021` | P0 | text | `apple_silicon_64gb_or_single_gpu_24gb` | 1-2 hours | `completed` | 1-Day Ruthless Falsification Test: Layer-Streaming JEPA-Guided vs. Non-JEPA 1.58-Bit TQ1_0 Compression on Real 6.9B 64-Expert MoE (OLMoE-1B-7B) |
 | `EXP-022` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 30-45 min | `completed` | Plug-In LR-JEPA Latent World-Model Planner + Prefix Imagination vs. Direct Non-JEPA PRM & Majority Vote on Real Qwen2.5-1.5B-Instruct (GSM8K + OOD MATH-500) |
 | `EXP-023` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 35-45 min | `completed` | Stripping Open Weights Down to Pure Reasoning (Contrastive MLP Pruning) + Zero-Training Plato's Key Fact Re-Injection on Qwen2.5-1.5B-Instruct |
+| `EXP-024` | P0 | text | `apple_silicon_32gb_or_single_gpu_24gb` | 20-35 min (MLX Metal) | `in_progress` | 30.5B 128-Expert MoE Reasoning-Core Stripping (Contrastive REAP 25%-75%) + Attention KV Cartridges & 2-Hop Self-Study Compression on Qwen3-30B-A3B |
+| `EXP-025` | P0 | text | `apple_silicon_128gb_or_dual_spark_256gb` | 2-4 hours | `open` | Frontier MoE Reasoning-Core Carving on Consumer Clusters: O(1)-Layer Streaming Contrastive REAP (50%-75%) + Hadamard TQ1_0/INT4 on 200B-1T MoEs (Qwen3-235B / DeepSeek / Kimi) |
+| `EXP-026` | P0 | text | `apple_silicon_32gb_or_single_gpu_24gb` | 30-60 min | `open` | Composable Multi-Cartridge Attention Memory & Engram/PLE RAM Lookup Offloading on Stripped MoE Reasoning Cores |

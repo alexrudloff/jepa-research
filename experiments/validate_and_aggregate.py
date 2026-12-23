@@ -104,10 +104,10 @@ def _fmt_int_short(val: Any) -> str:
 
 def build_leaderboard_markdown(cards: list[dict[str, Any]], queue_data: dict[str, Any]) -> str:
     lines: list[str] = [
-        "# Verified Experiment Leaderboard (`jepa-research`)",
+        "# Verified Experiment Leaderboard (`llm-research`)",
         "",
         "> Auto-generated from `results/*.json` by `experiments/validate_and_aggregate.py`.",
-        "> **Policy:** Every JEPA claim MUST include Tier-0 representation health (`RankMe%`, `IsoScore`, `SIGReg`, alerts) and active compute accounting. **Falsified / negative results are first-class entries.**",
+        "> **Policy:** Every experiment card MUST include Tier-0 representation/structural health metrics and active compute accounting. **Falsified / negative results are first-class entries.**",
         "",
         "## 1. Verified Runs",
         "",

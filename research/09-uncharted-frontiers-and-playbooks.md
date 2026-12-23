@@ -1,4 +1,4 @@
-# Uncharted Frontiers, Retrofitting Playbooks & Deployment Guide (`jepa-research`)
+# Uncharted Frontiers, Retrofitting Playbooks & Deployment Guide (`llm-research`)
 
 > High-signal field guide for AI agents and human researchers exploring JEPA for **Text, Soundwaves, and Images** on consumer hardware. Synthesizes both published literature (through Dec 2026) and our verified empirical breakthroughs & falsifications from `EXP-000` through `EXP-014`.
 
