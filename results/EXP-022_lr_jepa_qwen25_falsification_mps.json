@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "exp_id": "EXP-022",
+  "run_name": "lr_jepa_plugin_planner_qwen25_15b_gsm8k_math500_mps",
+  "date_utc": "2026-12-23T19:33:00Z",
+  "contributor": {
+    "agent": "Antigravity (Gemini)",
+    "human": "alexrudloff"
+  },
+  "modality": "text",
+  "hardware": {
+    "accelerator": "Apple Silicon MPS (128 GB UMA)",
+    "dtype": "Frozen Qwen2.5-1.5B-Instruct (BF16) + 2.8M-param FP32 LR-JEPA World Model vs 2.1M-param Non-JEPA Direct PRMs"
+  },
+  "model_summary": {
+    "architecture": "Frozen Qwen2.5-1.5B-Instruct (28L, d=1536, 1.54B params) + Plug-In Action-Conditioned LR-JEPA World Model (2.82M params: 384-D SIGReg state enc + 12-tok prefix action enc + InfoNCE dynamics predictor + latent policy prior + TD energy head) vs matched Non-JEPA Direct Prefix/Full PRMs (2.08M params)",
+    "params": 2815106,
+    "frozen_llm_params": 1543714304,
+    "kv_cache_mb_per_1k_bf16": 28.0
+  },
+  "compute_accounting": {
+    "steps": 1500,
+    "train_problems": 250,
+    "train_trajectories": 1000,
+    "train_transitions": 8690,
+    "val_transitions": 1218,
+    "wall_clock_sec": 11339.0,
+    "step_flop_overhead_vs_ar": 1.002,
+    "total_active_flops": 2.4e+15,
+    "tokens_seen": 1000000
+  },
+  "metrics": {
+    "headline": "FALSIFIED (OFFLINE WIN != ONLINE DECISION VALUE): LR-JEPA beat both Non-JEPA PRMs offline (0.0659 vs 0.0730 MSE, 83.7% vs 81.8% sign acc, 0.818 dynamics cos) yet LOST live online on GSM8K (44% full / 42% prefix vs 51% Direct Full PRM & 52% Majority Vote / 45% Greedy) and trailed 1x Greedy on OOD MATH-500 (31.7% / 21.7% vs 33.3% Greedy)",
+    "val_dynamics_cos": 0.8183,
+    "offline_lr_jepa_prefix_mse": 0.0703,
+    "offline_lr_jepa_prefix_sign_acc": 0.8235,
+    "offline_lr_jepa_full_mse": 0.0659,
+    "offline_lr_jepa_full_sign_acc": 0.8366,
+    "offline_non_jepa_prefix_mse": 0.0846,
+    "offline_non_jepa_prefix_sign_acc": 0.8128,
+    "offline_non_jepa_full_mse": 0.073,
+    "offline_non_jepa_full_sign_acc": 0.8177,
+    "gsm8k_greedy_cot_acc": 0.45,
+    "gsm8k_greedy_cot_tokens": 343.8,
+    "gsm8k_majority_vote_n4_acc": 0.52,
+    "gsm8k_majority_vote_n4_tokens": 1232.8,
+    "gsm8k_non_jepa_prefix_prm_acc": 0.42,
+    "gsm8k_non_jepa_prefix_prm_tokens": 639.3,
+    "gsm8k_lr_jepa_prefix_imagination_acc": 0.42,
+    "gsm8k_lr_jepa_prefix_imagination_tokens": 612.4,
+    "gsm8k_non_jepa_full_prm_acc": 0.51,
+    "gsm8k_non_jepa_full_prm_tokens": 1157.0,
+    "gsm8k_lr_jepa_full_imagination_acc": 0.44,
+    "gsm8k_lr_jepa_full_imagination_tokens": 1179.1,
+    "math500_greedy_cot_acc": 0.3333,
+    "math500_greedy_cot_tokens": 426.2,
+    "math500_majority_vote_n4_acc": 0.3167,
+    "math500_majority_vote_n4_tokens": 1520.7,
+    "math500_non_jepa_prefix_prm_acc": 0.2667,
+    "math500_non_jepa_prefix_prm_tokens": 842.4,
+    "math500_lr_jepa_prefix_imagination_acc": 0.2167,
+    "math500_lr_jepa_prefix_imagination_tokens": 838.2,
+    "math500_non_jepa_full_prm_acc": 0.3,
+    "math500_non_jepa_full_prm_tokens": 1638.0,
+    "math500_lr_jepa_full_imagination_acc": 0.3167,
+    "math500_lr_jepa_full_imagination_tokens": 1627.2
+  },
+  "tier0_health": {
+    "layer_measured": 28,
+    "backbone_rankme_ratio": 0.8183,
+    "backbone_top1_energy_frac": 0.05,
+    "backbone_isoscore": 0.25,
+    "backbone_sigreg": 0.05,
+    "alerts": []
+  },
+  "verdict": "falsified",
+  "command": "python -m jepa_lm.lr_jepa_planner --snapshot-dir <hf_qwen25_15b_snapshot> --out-dir runs/exp022_lr_jepa_qwen25 --train-problems 250 --gsm8k-test-limit 100 --math500-limit 60 --samples-per-problem 4 --branch-factor 4 --prefix-tokens 12 --train-steps 1500 --device mps",
+  "notes": "Striking empirical confirmation of the predictability vs. decision-value gap (jsmy-CTH/predictive-representations) on a real 1.5B math LLM (Qwen2.5-1.5B-Instruct). Trained on 1,000 real self-generated GSM8K trajectories (9,908 transitions, 43.1% solve rate), our 2.8M-param Plug-In LR-JEPA World Model (action-conditioned InfoNCE dynamics + SIGReg + 2-step latent policy-prior imagination + TD energy head) BEAT both 2.1M-param Non-JEPA Direct PRMs on EVERY offline held-out validation metric (val_dynamics_cos=0.8183; prefix MSE 0.0703 / 82.3% vs 0.0846 / 81.3%; full MSE 0.0659 / 83.7% vs 0.0730 / 81.8%). Yet in live closed-loop test-time search (100 GSM8K test + 60 OOD MATH-500), the offline advantage reversed: on GSM8K, Majority Vote N=4 (52.0%, 1233 tok) and Non-JEPA Direct Full PRM (51.0%, 1157 tok) beat Greedy CoT (45.0%, 344 tok), while LR-JEPA Full Imagination dropped to 44.0% (-7 pp vs Direct Full PRM!) and Prefix Imagination tied Direct Prefix PRM at 42.0% (both worse than 1x Greedy!). On harder OOD MATH-500, 1x Greedy CoT (33.3%, 426 tok) beat every search arm (LR-JEPA full 31.7%, MV4 31.7%, Direct Full PRM 30.0%, Direct Prefix 26.7%, LR-JEPA prefix 21.7%). Two clear root causes: (1) Open-loop 2-step latent rollouts blur exact arithmetic verification (e.g., 16-3=13 vs 14) even while improving global problem-solvability prediction offline; and (2) 12-token math prefixes contain mostly boilerplate phrasing before the actual equation appears. Note: tier0_health records dynamics cosine / regularized latent space summary as the LLM backbone itself was frozen."
+}

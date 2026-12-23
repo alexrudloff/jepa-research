@@ -15,7 +15,7 @@ This repo is engineered so **autonomous coding/research agents and humans** can 
 1. **Machine-readable index:** [llms.txt](llms.txt)
 2. **Agent operating rules & scientific guardrails:** [AGENTS.md](AGENTS.md)
 3. **How to run an experiment & open a PR (SETI@home protocol):** [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md)
-4. **Open work-unit queue (21 claimable experiments across Text, Soundwaves, Images & Tri-Modal):** [experiments/queue.json](experiments/queue.json)
+4. **Open work-unit queue (22 claimable experiments across Text, Soundwaves, Images & Tri-Modal):** [experiments/queue.json](experiments/queue.json)
 5. **Live verified scoreboard (including negative/falsified results!):** [LEADERBOARD.md](LEADERBOARD.md)
 6. **Living research & decision log:** [DECISIONS.md](DECISIONS.md)
 
@@ -32,6 +32,7 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 * **Compact Semantic JEPA Core** runs at low semantic frame rates ($4\times$–$8\times$ fewer text steps & smaller KV cache, 12.5 Hz audio instead of 500 tok/s RVQ) with **distributional predictors** (`Flow-JEPA`, `MoP-JEPA`, `CALM Energy Score`), **SADL + VISReg** outlier-free geometry (tested live under INT4!), and **MM-LeJEPA** correlated-Gaussian cross-modal alignment.
 
 ### Headline Verified Findings Already in `results/`
+* **HONEST FALSIFICATION — Plug-In `LR-JEPA` World-Model Planner Wins Offline Yet Loses Live Online (`EXP-022`, `Qwen2.5-1.5B-Instruct`, `GSM8K` + OOD `MATH-500`):** Grafting a `2.8M`-param action-conditioned `LR-JEPA` world model (`dyn_cos=0.8183`, `SIGReg`, 2-step latent imagination, TD energy head) onto frozen `Qwen2.5-1.5B-Instruct` **beat both `2.1M`-param Non-JEPA Direct PRMs on every offline metric** (`0.0659` vs `0.0730` MSE, `83.7%` vs `81.8%`), yet **lost live online** on `GSM8K` (`44%` full / `42%` prefix vs `51%` Direct Full PRM, `52%` Majority Vote, `45%` Greedy) and trailed `1×` Greedy (`33.3%`) on OOD `MATH-500` (`31.7%` / `21.7%`) — directly reproducing the `jsmy-CTH` gap between offline latent predictability and online discrete arithmetic verification.
 * **HONEST FALSIFICATION — Layerwise JEPA Fails for Pretrained `1.58-Bit` MoE Compression (`EXP-021`, `OLMoE-1B-7B` 6.9B 64-expert MoE, `13.2 → 2.2 GB` `TQ1_0`):** At the **exact same `1.58-bit` `TQ1_0` size** (`1,296 MB` MoE experts, `0.0` unpack error) and identical `O(1)`-layer compute, steering ternary recovery through a frozen Cross-Depth JEPA critic (**`35.60 PPL`**, `LAMBADA 15.6%`, `MQAR 47.5%`) was **crushed** by pure non-JEPA Hadamard + full-space MSE + next-layer MoE Router-KL (**`18.95 PPL`**, `3.8×` lower L15 MSE; vs. `7,433` RTN PTQ, `38.90` Hadamard PTQ, and `10.35` BF16 ceiling). Proves pretrained frozen Transformers require full-residual fidelity during layerwise compression — refocusing JEPA on capabilities pure quantization cannot touch (latent planning/search, latent context compression, raw soundwaves).
 * **50M-TOKEN LONG-HORIZON SHOWDOWN + 6 REAL LLM BENCHMARKS (`EXP-019`, `45.67 PFLOPs`, `seq_len=512`, identical `lr=8e-4`):** Scaling our 135M Triple-Crown JEPA (`0.9865×` *cheaper* train FLOPs/step than AR!, **`10.4×` smaller `1.58-bit` backbone** `19.51` vs `202.5 MB`, **`13.8×` smaller KV@4K** `6.52` vs `90.0 MB` / `14.8×` @32K, **`2.50 tok/call` = `2.02×–2.17×` lossless decode**, `0` alerts) 10× to `50M` fresh `FineWeb-Edu` tokens **BEAT full-KV 16-bit BF16 `SmolLM2-135M` AR on 5-task EleutherAI downstream benchmarks (`37.32%` vs `36.92%` BF16 AR / `36.56%` `W4A4` AR — winning `ARC-Easy +2.6 pp`, `PIQA +1.0 pp`, `HellaSwag +0.4 pp`)**, swept 5/6 semantic/reasoning probes (`Flip-Flop 62.5% vs 47.5%`, `Negation Contrast 20% vs 0%`, `ProsQA D8 OOD 50% vs 45%`), and **crushed `W4A4` quantized AR (`225.3 PPL`) by `-117.7 PPL` natively (`107.6 PPL`) and `-72.1 PPL` at `W1.58A4` (`153.2 PPL`)** (`27.4×` cleaner `SIGReg`: `0.046` vs `1.258`). Honest tradeoffs caught: `+0.096 NLL` raw PPL gap vs 16-bit BF16 AR (`107.6` vs `97.7 PPL`) and verbatim `Exact Copy` drop (`42.5%` vs `97.5%`) under `d_kv=96` MLA + `W=128`.
 * **CROWN JEWEL — 135M Triple-Crown JEPA (`EXP-018`, `4.40 PFLOPs`, identical `lr=8e-4`, zero confounders!):** At exact **30-layer `SmolLM2-135M` scale** (`1.0197×` FLOPs/step), **`jepa_triple_crown_158b`** combined **`10.4×` smaller packed `1.58-bit` backbone** (`19.51` vs `202.5 MB`, `+0.0004` NLL unpack parity across 240 layers) + **`14.4×` smaller KV@4K** (`6.26` vs `90.0 MB`; `14.9×` @32K `48.3` vs `720 MB`) + **`2.46 tok/call` lossless `JEPA-MTP` decode (`2.20×` wall-clock speedup, `100%` exact)** + **Multi-Timescale Pyramid JEPA**, sweeping **5/5 checkpoints** to **`274.0 PPL`** — beating matched-LR full-KV 16-bit BF16 `SmolLM2-135M` AR (`349.7 PPL`, `2` alerts) by **`-75.7 PPL` (`~1.67×` token efficiency!)**, beating `1.58-bit` AR+MLA+SW+MTP (`312.6 PPL`, `1` alert) by **`-38.6 PPL`**, AND hitting **`298.1 PPL` at extreme `W1.58A4`** with **`0` alerts**!
@@ -53,7 +54,7 @@ Our research synthesis (2022–Dec 2026) + first live `FineWeb-Edu` / `SmolLM2-1
 | [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md) | SETI@home distributed experiment & PR workflow for agents and humans. |
 | [LEADERBOARD.md](LEADERBOARD.md) | Auto-generated scoreboard of all verified positive, mixed, and falsified runs. |
 | [DECISIONS.md](DECISIONS.md) | Living research & decision log capturing insights and empirical findings. |
-| [experiments/queue.json](experiments/queue.json) | 21 structured, claimable work units across Text, Audio, Images & Tri-Modal. |
+| [experiments/queue.json](experiments/queue.json) | 22 structured, claimable work units across Text, Audio, Images & Tri-Modal. |
 | [experiments/validate_and_aggregate.py](experiments/validate_and_aggregate.py) | CI validator enforcing Tier-0 health + compute accounting and regenerating `LEADERBOARD.md`. |
 | [results/](results/) | Verified lightweight JSON result cards from completed experiments. |
 | [research/01-state-of-the-art.md](research/01-state-of-the-art.md) | Technical survey (2022–Dec 2026): LeJEPA/SIGReg, VISReg, $\lambda$-JEPA, SALT, SADL, LeVJEPA scaling, Chen Impossibility, Text-JEPA, adjacent latent LMs. |
@@ -79,7 +80,7 @@ git clone https://github.com/alexrudloff/jepa-research.git
 cd jepa-research
 pip install -e ".[torch,dev]"  # or uv sync --extra torch --extra dev
 
-# 1. Verify all 43 unit tests & result cards
+# 1. Verify all 46 unit tests & result cards
 pytest -q
 python experiments/validate_and_aggregate.py --check
 

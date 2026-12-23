@@ -275,6 +275,19 @@
       "exact_command": "python -m jepa_lm.exp021_moe_ternary --snapshot-dir <hf_olmoe_snapshot> --out-dir runs/exp021_olmoe_158b_falsification --device mps",
       "pass_gate": "Arm 3 (JEPA-Guided) decisively beats Arm 2 (Non-JEPA Hadamard + MSE + Router-KL) by >=5% lower Val PPL and clear downstream/Exact-Copy gains at identical TQ1_0 byte size — justifying scaling to 671B-3T frontier MoEs on DGX Sparks.",
       "falsification_criteria": "Arm 3 ties or loses to Arm 2 (non-JEPA Hadamard + MSE + Router-KL) within noise — proving savings come from 1.58-bit + Hadamard/MSE rather than JEPA, triggering an immediate kill & pivot."
+    },
+    {
+      "id": "EXP-022",
+      "title": "Plug-In LR-JEPA Latent World-Model Planner + Prefix Imagination vs. Direct Non-JEPA PRM & Majority Vote on Real Qwen2.5-1.5B-Instruct (GSM8K + OOD MATH-500)",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_16gb_or_single_gpu_16gb",
+      "estimated_runtime": "30-45 min",
+      "hypothesis": "Grafting a tiny (~3.5M-param, <0.25% of LLM) action-conditioned LR-JEPA latent dynamics world model + TD energy head onto frozen Qwen2.5-1.5B-Instruct enables 12-token prefix latent imagination and multi-step latent lookahead that beats Greedy CoT, equal-token Majority Vote, and equal-param non-JEPA Direct PRMs on held-out GSM8K and harder OOD MATH-500.",
+      "exact_command": "python -m jepa_lm.lr_jepa_planner --snapshot-dir <hf_qwen25_15b_snapshot> --out-dir runs/exp022_lr_jepa_qwen25 --device mps",
+      "pass_gate": "LR-JEPA (prefix or full imagination) beats both Greedy CoT, equal-token Majority Vote, and its equal-param non-JEPA Direct PRM twin on GSM8K test and/or OOD MATH-500.",
+      "falsification_criteria": "Direct equal-param non-JEPA PRM or equal-token Majority Vote ties or beats LR-JEPA across both GSM8K and harder OOD MATH-500."
     }
   ]
 }
