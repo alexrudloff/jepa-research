@@ -36,6 +36,11 @@ This repo tracks empirical experiments — recording **both breakthroughs and de
 ## Headline Verified Findings in `results/`
 
 ### Track A — Separating Reasoning From Knowledge & Attention KV Cartridges (`EXP-023`+)
+* **BREAKTHROUGH / MIXED — First Dissection of Qwen 4 (`Qwen4-35B-A3B`, `62.05 GB`): `50%` REAP Carving Beats Untouched Qwen 4 at Half RAM (`20.99 GB`) + `100%/100%` Hybrid DeltaNet/QSA INT4 Cartridges + Exact `23 GB` PLE Decomposition (`EXP-027`, MLX Metal, zero retraining):**
+  - **Anatomy (`62.05 GB`):** `93.8%` of weights live in two banks — **`23.06 GB` (`37.2%`)** in the single Layer-1 `20.5B` PLE n-gram table and **`35.12 GB` (`56.6%`)** in `256` routed MoE experts, leaving only **`2.92 GB` (`4.7%`)** for the entire text DeltaNet + QSA + Hyper-Connection + Shared Expert spine.
+  - **50% REAP Carving (`128/256` experts, `-18.05 GB` disk, `20.99 GB` active RAM w/ `mmap` PLE vs `38.10 GB` untouched, `0.000000` reload logit diff, `2.0s` load):** **`ple_on_reap_reasoning_128` BEAT untouched `62 GB` Qwen 4 on `GSM8K` (`92.5%` vs `90.0%`) and `MATH-500` (`67.5%` vs `60.0%`, `+10 pp` over untouched `Qwen3-30B-A3B` `57.5%`)** while keeping `92%` Exec Python, `100%` Tool JSON, and `100%` Copy/MQAR (Facts `63.3% → 42.5%`), vs `ple_on_reap_trivia_128` at the exact same size (`Facts 60.0%`, `MATH-500 5.0%`, `Code 0%`, `Tool 0%` = `92–100 pp` double dissociation!).
+  - **Decomposing the `23.06 GB` PLE Table:** Pure `PLE=0` collapsed `Code` (`92% → 0%`) and `MATH-500` (`60% → 12.5%`), yet replacing all `23.06 GB` with **one `16 KB` constant mean vector (`1.44M×` smaller!)** jumped `Code 0% → 72%` and `MATH-500 12.5% → 50%`, and a **`4.23 MB` closed-form Rank-128 Ridge surrogate (`5,456×` smaller, `R²=0.23`)** pushed `MATH-500` to `55%` and restored `MQAR` to `100%` — isolating DC bias + linear projection vs the remaining non-linear n-gram lookup (`+20 pp` Code / `+25 pp` GSM8K) and proving disk-`mmap` PLE + REAP beats full PLE deletion.
+  - **First Hybrid Gated-DeltaNet + QSA INT4 Cartridges (`43.2 MB` = `10.28 MB` INT4 QSA [10L, `3.5×` smaller/tok than Qwen 3] + `32.93 MB` fixed `O(1)` BF16 DeltaNet states [30L], baked in `396 ms`):** Hit **`100.0%` (`80/80`) World Almanac** and **`100.0%` Direct / `100.0%` Unseen 2-Hop Private Math (`24/24`)** zero-shot on BOTH `ple_on_reap_128` (`20.99 GB` RAM) and `ple_mean16kb_reap_128` (`20.5 GB` total), and rescued `64/256` (`11.7 GB` RAM) from `36.2% → 97.5%` Almanac!
 * **BREAKTHROUGH — 30.5B 128-Expert MoE Reasoning-Core Stripping (`17.18 GB → 9.02 GB / ~5 GB`) + Cross-Core Teacher-Baked INT4 KV Cartridges (`EXP-024`, `Qwen3-30B-A3B-Instruct-2507-4bit`, MLX Metal, zero retraining):**
   - **50% Experts Physically Deleted (`17.18 → 9.02 GB`, `0.000000` max logit diff, `309.4 tok/s`):** `reap_trivia` kept `90.8%` world facts while destroying `MATH-500` (`53.3% → 3.3%`); exact **`reap_reasoning`** preserved **`100%` of full 30.5B `GSM8K` (`92.5%`)**, **`87.5%` of `MATH-500` (`46.7%`)**, and **`100%` Copy/MQAR** (while `freq_reasoning` wiped `98.2%` of facts down to `1.7%` and still hit `95.0%` GSM8K).
   - **75% Experts Deleted (`32/128`, `~5.0 GB`):** Exact **`reap_reasoning` still held `87.5%` GSM8K (`94.6%` of 30.5B!) and `100%` Copy/MQAR** despite wiping `99.1%` of world facts (`0.8%` bare) — while naive `freq_reasoning` collapsed to `7.5%`.
@@ -67,7 +72,7 @@ This repo tracks empirical experiments — recording **both breakthroughs and de
 | [results/](results/) | Verified lightweight JSON result cards from all completed experiments. |
 | [research/](research/) | Literature dossiers & engineering playbooks (`01`–`09`). |
 | [evals/](evals/) | Tier-0 geometry diagnostics (`diagnostics.py`), Synthetic Truth Bench (`synthetic_probes.py`), and 6-task EleutherAI runner (`downstream_bench.py`). |
-| [jepa_lm/](jepa_lm/) | Portable PyTorch (CUDA/MPS/CPU) & Apple Silicon MLX implementations for all experiments (`EXP-000`–`EXP-026`). |
+| [jepa_lm/](jepa_lm/) | Portable PyTorch (CUDA/MPS/CPU) & Apple Silicon MLX implementations for all experiments (`EXP-000`–`EXP-027`). |
 
 ---
 
@@ -78,7 +83,7 @@ git clone https://github.com/alexrudloff/llm-research.git
 cd llm-research
 pip install -e ".[torch,dev]"  # or add `mlx` on Apple Silicon
 
-# 1. Verify all 56 unit tests & result cards
+# 1. Verify all 60 unit tests & result cards
 pytest -q
 python experiments/validate_and_aggregate.py --check
 

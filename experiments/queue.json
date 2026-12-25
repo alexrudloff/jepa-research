@@ -340,6 +340,19 @@
       "exact_command": "omlx-cluster-python jepa_lm/exp026_composable_cartridges.py --model-path <hf_qwen3_30b_a3b_4bit_snapshot> --math-cache-dir runs/exp024_moe_strip_cartridges --out-dir runs/exp026_composable_cartridges --self-study-slots 256 --self-study-steps 300",
       "pass_gate": "Composing 3 independent Cartridges keeps >=80% single-domain recall & strong cross-cartridge 2-hop math with <50 ms composition latency, and trained 256-slot Self-Study beats untrained init cleanly.",
       "falsification_criteria": "Multi-cartridge attention dilution degrades 2-hop math severely or gradient-trained 256-slot Cartridges fail to beat untrained truncation on exact unseen lookups."
+    },
+    {
+      "id": "EXP-027",
+      "title": "Qwen 4 (Qwen4-35B-A3B) Architectural Dissection: 20.5B PLE N-gram Table vs. 256 Routed MoE Experts + Hybrid Gated-DeltaNet & QSA INT4 Cartridges",
+      "modality": "text",
+      "status": "completed",
+      "priority": "P0",
+      "hardware_tier": "apple_silicon_64gb_or_single_gpu_48gb",
+      "estimated_runtime": "20-35 min (MLX Metal)",
+      "hypothesis": "In Qwen4-35B-A3B (62.05 GB oQ8e: 23.06 GB Layer-1 PLE n-gram table + 35.12 GB 256 routed MoE experts + 2.92 GB text spine), stripping the 20.5B PLE table (zero or 16 KB mean-bias stub) selectively drains static world facts while preserving math, executable Python coding, strict JSON tool-use, and ExactCopy/MQAR; combining PLE removal with 50%-75% REAP expert pruning shrinks Qwen 4 by 3x-5.2x (20.5 GB / 11.7 GB), and Hybrid Gated-DeltaNet + QSA INT4 Cartridges (30 O(1) recurrent states + 10 INT4 QSA KV layers) rescue world facts and unseen 2-hop private math zero-shot.",
+      "exact_command": "omlx-cluster-python jepa_lm/exp027_qwen4_ple_reap_cartridges.py --mode run_full --batch-size 8",
+      "pass_gate": "Clear reasoning-vs-facts separation under PLE removal and REAP pruning, >=3x-5x footprint reduction with strong reasoning retention, and >=80% world-fact rescue / strong unseen 2-hop private math via Hybrid DeltaNet+QSA INT4 Cartridges.",
+      "falsification_criteria": "Removing the 20.5B PLE table destroys math/coding/tool-use identically to world facts, or Hybrid DeltaNet+QSA Cartridges fail to transfer across PLE/expert stripping."
     }
   ]
 }
