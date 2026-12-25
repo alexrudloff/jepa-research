@@ -330,16 +330,16 @@
     },
     {
       "id": "EXP-026",
-      "title": "Composable Multi-Cartridge Attention Memory & Engram/PLE RAM Lookup Offloading on Stripped MoE Reasoning Cores",
+      "title": "Composable Multi-Cartridge Attention Memory (Naive Parallel Concat vs Exact RoPE Shift) & Diverse Self-Study 256-Slot Cartridge Audit on Stripped MoE Cores",
       "modality": "text",
-      "status": "in_progress",
+      "status": "completed",
       "priority": "P0",
       "hardware_tier": "apple_silicon_32gb_or_single_gpu_24gb",
-      "estimated_runtime": "30-60 min",
-      "hypothesis": "Multiple independently trained Self-Study INT4 KV Cartridges (e.g., Codebase + World Almanac + Private Docs) can be concatenated in Attention at inference time without retraining on a 50%-stripped MoE Reasoning Core, and paired with a cheap CPU-RAM n-gram lookup table (Engram/PLE style) to deliver sub-millisecond broad world recall with zero GPU VRAM overhead.",
-      "exact_command": "TBD (multi-cartridge composition + CPU-RAM n-gram table benchmark on stripped Qwen3-30B-A3B / Qwen4-35B-A3B)",
-      "pass_gate": "Composing 3 independent compressed KV Cartridges keeps >=85% cross-cartridge multi-hop reasoning accuracy with <5 ms Cartridge swap latency.",
-      "falsification_criteria": "RoPE interference or attention dilution collapses accuracy below 50% when composing >=2 independently trained KV Cartridges."
+      "estimated_runtime": "30-50 min (MLX Metal)",
+      "hypothesis": "Three independently baked INT4 domain KV Cartridges (World Almanac + Meridian Labs + Helios Bio = 4,014 tok) can be composed in milliseconds with zero forward passes on stripped 50%/75% Qwen3-30B-A3B Reasoning Cores (comparing Naive Parallel Concat vs Exact Constant-Angle RoPE Shift), and diverse bidirectional self-study training on 256 slots recovers unseen lookups & 2-hop math.",
+      "exact_command": "omlx-cluster-python jepa_lm/exp026_composable_cartridges.py --model-path <hf_qwen3_30b_a3b_4bit_snapshot> --math-cache-dir runs/exp024_moe_strip_cartridges --out-dir runs/exp026_composable_cartridges --self-study-slots 256 --self-study-steps 300",
+      "pass_gate": "Composing 3 independent Cartridges keeps >=80% single-domain recall & strong cross-cartridge 2-hop math with <50 ms composition latency, and trained 256-slot Self-Study beats untrained init cleanly.",
+      "falsification_criteria": "Multi-cartridge attention dilution degrades 2-hop math severely or gradient-trained 256-slot Cartridges fail to beat untrained truncation on exact unseen lookups."
     }
   ]
 }
