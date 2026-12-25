@@ -1,32 +1,33 @@
-# llm-research — Distributed Open Research on Radically Efficient LLMs
+# Alex's LLM Research (alexrudloff/llm-research)
 
-> A SETI@home-style open research repository designed for both AI agents and human researchers
-> to collaboratively test, falsify, and build radically more efficient text LLMs on common hardware
-> (Apple Silicon Macs, single consumer GPUs, and DGX Sparks) — covering Reasoning-Core Stripping,
-> Attention KV Cartridges, native 1.58-bit / MLA / MTP pretraining, MoE quantization, and Text-JEPA.
+> Alex Rudloff's open, falsification-first research repository exploring how to run an absurd
+> amount of text intelligence on common hardware (Apple Silicon Macs, single GPUs, DGX Sparks)
+> — spanning MoE Reasoning-Core Stripping, RoPE-Composable & Teacher-Baked INT4 Attention KV
+> Cartridges, native 1.58-bit / MLA / MTP pretraining, MoE quantization, and Text-JEPA.
+> Open to both AI agents and human collaborators.
 
 ## Start Here (Machine-Readable Entrypoints)
 - Operating rules & scientific guardrails: AGENTS.md
 - Living research decision log & empirical findings (wins + falsifications): DECISIONS.md
-- Distributed work-unit queue (claimable experiments): experiments/queue.json
-- Agent contribution & PR protocol: CONTRIBUTING_AGENTS.md
-- Live verified Pareto leaderboard (positive, mixed & falsified results): LEADERBOARD.md
+- Experiment queue (completed, active & open experiments): experiments/queue.json
+- Contribution & PR workflow (for agents & collaborators): CONTRIBUTING_AGENTS.md
+- Live verified scoreboard (positive, mixed & falsified results): LEADERBOARD.md
 - Standardized evaluation manifest: evals/eval_matrix.json
 
-## Research Dossiers (2022–Dec 2026 Literature)
-- research/01-state-of-the-art.md — LeJEPA/SIGReg, VISReg, SACReg, SALT, SADL, LeVJEPA scaling, Chen Impossibility, Text-JEPA, adjacent latent LMs
+## Research Dossiers & Engineering Traps
+- research/01-state-of-the-art.md — Literature survey (LeJEPA/SIGReg, VISReg, SACReg, SALT, SADL, Chen Impossibility, Text-JEPA, latent LMs)
 - research/02-issues-and-failure-modes.md — 14-issue failure taxonomy & repo bugs
-- research/03-solutions-and-roadmap.md — Hardware efficiency analysis, 4 candidate architectures (SP-JEPA, HC-JEPA, Step-HC-JEPA, PV-JEPA), 4-phase plan
+- research/03-solutions-and-roadmap.md — Hardware efficiency analysis & candidate architectures
 - research/04-eval-suite.md — 6-layer, 4-tier evaluation & consumer-hardware quantization suite
 - research/05-papers-and-code-index.md — 70+ arXiv papers & official repos
 - research/06-open-llm-clone-target.md — Head-to-head clone targets (SmolLM2-135M, Olmicro-275M)
-- research/07-audio-soundwave-jepa.md — Archived raw waveform/audio JEPA dossier
-- research/08-image-gen-and-trimodal-jepa.md — Archived image-gen & tri-modal JEPA dossier
-- research/09-uncharted-frontiers-and-playbooks.md — Text-JEPA frontiers, llama.cpp/bitnet.cpp compatibility, retrofitting playbooks, and 7 verified engineering traps
+- research/07-audio-soundwave-jepa.md — Archived raw waveform/audio dossier
+- research/08-image-gen-and-trimodal-jepa.md — Archived image-gen & tri-modal dossier
+- research/09-uncharted-frontiers-and-playbooks.md — Deployment playbooks & 7 verified engineering traps
 
 ## Runnable Code & Verification
 - evals/diagnostics.py — Tier-0 collapse, SADL, centroid-blur, Energy Score, rollout & INT4 drift diagnostics
 - evals/synthetic_probes.py — Zero-download Synthetic Truth Bench (Flip-Flop, MQAR, Entity Tracking, ProsQA, Negation Contrast, Exact Copy)
 - evals/downstream_bench.py — 6-task EleutherAI downstream benchmark suite (HellaSwag, ARC-E/C, PIQA, WinoGrande, LAMBADA)
-- jepa_lm/ — Portable PyTorch (CUDA/MPS/CPU) & Apple Silicon MLX stack: Triple-Crown 1.58-bit JEPA, O(1)-layer MoE TQ1_0 streaming, LR-JEPA planner, Contrastive MLP stripping, Plato's Key, and Qwen3-30B-A3B MoE Reasoning-Core Stripping + Attention KV Cartridges
+- jepa_lm/ — Portable PyTorch (CUDA/MPS/CPU) & Apple Silicon MLX stack: Triple-Crown 1.58-bit JEPA, O(1)-layer MoE TQ1_0 streaming, LR-JEPA planner, Contrastive MLP stripping, Plato's Key, Qwen3-30B-A3B MoE Reasoning-Core Stripping, and RoPE-Composable Attention KV Cartridges
 - experiments/validate_and_aggregate.py — Result-card validator & LEADERBOARD.md generator

@@ -1,7 +1,7 @@
-"""Validate all distributed JSON result cards under results/ and regenerate LEADERBOARD.md.
+"""Validate all JSON result cards under results/ and regenerate LEADERBOARD.md.
 
-Acts as the SETI@home verification gate in CI so external AI agents and humans can submit
-reproducible results (including falsified/negative results!) without unverified hype.
+Acts as the CI verification gate for alexrudloff/llm-research so runs (both wins and
+falsified/negative results!) stay reproducible and scientifically grounded.
 
 Usage:
   python experiments/validate_and_aggregate.py           # validate & write LEADERBOARD.md
@@ -104,10 +104,10 @@ def _fmt_int_short(val: Any) -> str:
 
 def build_leaderboard_markdown(cards: list[dict[str, Any]], queue_data: dict[str, Any]) -> str:
     lines: list[str] = [
-        "# Verified Experiment Leaderboard (`llm-research`)",
+        "# Verified Experiment Leaderboard (`alexrudloff/llm-research`)",
         "",
         "> Auto-generated from `results/*.json` by `experiments/validate_and_aggregate.py`.",
-        "> **Policy:** Every experiment card MUST include Tier-0 representation/structural health metrics and active compute accounting. **Falsified / negative results are first-class entries.**",
+        "> **Policy:** Every experiment card MUST include representation/structural health metrics and active compute accounting. **Falsified / negative results are first-class entries.**",
         "",
         "## 1. Verified Runs",
         "",
@@ -142,9 +142,9 @@ def build_leaderboard_markdown(cards: list[dict[str, Any]], queue_data: dict[str
 
     lines.extend([
         "",
-        "## 2. Open Distributed Work Queue (`experiments/queue.json`)",
+        "## 2. Experiment Queue (`experiments/queue.json`)",
         "",
-        "Agents and human contributors: pick any `open` unit below, follow [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md), and submit a PR with your `results/<exp_id>_<run>.json` card.",
+        "Anyone (human or AI agent) wanting to jump in: pick any `open` unit below, follow [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md), and open a PR with your `results/<exp_id>_<run>.json` card.",
         "",
         "| ID | Priority | Modality | Hardware Tier | Est. Time | Status | Title |",
         "| :--- | :---: | :---: | :--- | :---: | :---: | :--- |",

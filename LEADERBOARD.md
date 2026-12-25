@@ -1,7 +1,7 @@
-# Verified Experiment Leaderboard (`llm-research`)
+# Verified Experiment Leaderboard (`alexrudloff/llm-research`)
 
 > Auto-generated from `results/*.json` by `experiments/validate_and_aggregate.py`.
-> **Policy:** Every experiment card MUST include Tier-0 representation/structural health metrics and active compute accounting. **Falsified / negative results are first-class entries.**
+> **Policy:** Every experiment card MUST include representation/structural health metrics and active compute accounting. **Falsified / negative results are first-class entries.**
 
 ## 1. Verified Runs
 
@@ -29,9 +29,9 @@
 | `EXP-023` | `contrastive_mlp_stripping_and_platos_key_qwen25_15b_mps` | text | 1.31B | 120.0K | — | MIXED (PART 1 SUPPORTED / PART 2 FALSIFIED FOR STRIPPED RESCUE): Zero-retraining Contrastive MLP stripping at 20% pruned 87% of world facts (76.7%->10.0%) while keeping 91.3% of GSM8K (35.0% vs 38.3%; trivia_cal kept 71.7% facts / 1.7% GSM8K) and 100% ExactCopy/MQAR even at 50% pruned! Full-rank Plato's Key reproduced 65.0% swap at L04 (50.0% at 256-D=512B/fact L12) on untouched 0% yet rescued only 0-3.7% in stripped cores because Plato's Key injects entity KEYS, not deleted MLP VALUES. | 28.00 | 62.4% | 0.2500 | 0 | **mixed** | Apple Silicon MPS (128 GB UMA) |
 | `EXP-024` | `qwen3_30b_a3b_moe_reap_stripping_and_kv_cartridges_mlx` | text | 16.00B | 250.0K | — | SUPPORTED (BREAKTHROUGH — 30.5B MoE -> 9.02 GB / ~5 GB REASONING CORE + TEACHER-BAKED INT4 KV CARTRIDGES): Physically deleting 50% of experts (17.18->9.02 GB, 0.000000 logit diff, 309 tok/s, zero retraining) kept 92.5% GSM8K (100% of 30.5B!), 46.7% MATH-500, 100% Copy/MQAR; 75% deleted (~5 GB) kept 87.5% GSM8K & 100% Copy/MQAR despite 0.8% bare facts! Native INT4 KV Cartridges rescued 100% (80/80) facts & hit 91.7% unseen 2-hop private math; Teacher-Baked INT4 Cartridges (0 re-prefill!) hit 95.8%/91.7% on 50% core and 87.5%/79.2% (+33.4pp over native!) on 75% core. Honest failure: 150-step 128-slot trained Cartridge overfit 72 rigid templates (0% held-out). | 100.66 | 65.8% | 0.3000 | 0 | **supported** | Apple Silicon Metal MLX (128 GB UMA) |
 
-## 2. Open Distributed Work Queue (`experiments/queue.json`)
+## 2. Experiment Queue (`experiments/queue.json`)
 
-Agents and human contributors: pick any `open` unit below, follow [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md), and submit a PR with your `results/<exp_id>_<run>.json` card.
+Anyone (human or AI agent) wanting to jump in: pick any `open` unit below, follow [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md), and open a PR with your `results/<exp_id>_<run>.json` card.
 
 | ID | Priority | Modality | Hardware Tier | Est. Time | Status | Title |
 | :--- | :---: | :---: | :--- | :---: | :---: | :--- |
@@ -60,4 +60,4 @@ Agents and human contributors: pick any `open` unit below, follow [CONTRIBUTING_
 | `EXP-023` | P0 | text | `apple_silicon_16gb_or_single_gpu_16gb` | 35-45 min | `completed` | Stripping Open Weights Down to Pure Reasoning (Contrastive MLP Pruning) + Zero-Training Plato's Key Fact Re-Injection on Qwen2.5-1.5B-Instruct |
 | `EXP-024` | P0 | text | `apple_silicon_32gb_or_single_gpu_24gb` | 20-35 min (MLX Metal) | `completed` | 30.5B 128-Expert MoE Reasoning-Core Stripping (Contrastive REAP 25%-75%) + Attention KV Cartridges & 2-Hop Self-Study Compression on Qwen3-30B-A3B |
 | `EXP-025` | P0 | text | `apple_silicon_128gb_or_dual_spark_256gb` | 2-4 hours | `open` | Frontier MoE Reasoning-Core Carving on Consumer Clusters: O(1)-Layer Streaming Contrastive REAP (50%-75%) + Hadamard TQ1_0/INT4 on 200B-1T MoEs (Qwen3-235B / DeepSeek / Kimi) |
-| `EXP-026` | P0 | text | `apple_silicon_32gb_or_single_gpu_24gb` | 30-60 min | `open` | Composable Multi-Cartridge Attention Memory & Engram/PLE RAM Lookup Offloading on Stripped MoE Reasoning Cores |
+| `EXP-026` | P0 | text | `apple_silicon_32gb_or_single_gpu_24gb` | 30-60 min | `in_progress` | Composable Multi-Cartridge Attention Memory & Engram/PLE RAM Lookup Offloading on Stripped MoE Reasoning Cores |

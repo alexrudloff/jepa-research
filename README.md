@@ -1,6 +1,8 @@
-# llm-research
+# Alex's LLM Research (`llm-research`)
 
-> **SETI@home for Radically Efficient Open LLM Research:** An agent-readable, falsification-first open research repository focused on **running an absurd amount of text intelligence on common hardware** (Apple Silicon Macs, single consumer GPUs, and DGX Sparks) — spanning Text-JEPA, native `1.58-bit` / KV-compressed / self-speculative pretraining, MoE quantization, test-time planning, **separating reasoning from knowledge**, and **Attention KV Cartridges**.
+> **Alex's open LLM efficiency research lab:** Hands-on, falsification-first experiments on **running an absurd amount of text intelligence on common hardware** (Apple Silicon Macs, single consumer GPUs, and DGX Sparks) — covering Reasoning-Core Stripping, Attention KV Cartridges, native `1.58-bit` / compressed-KV / self-speculative pretraining, MoE quantization, and Text-JEPA.
+>
+> Everything here is structured so both AI agents and humans can pick up the full context in minutes. Anyone who wants to reproduce a run, challenge a claim, or grab an open experiment and submit a PR is welcome to jump in.
 
 [![Verify Diagnostics, Models & Experiment Cards](https://github.com/alexrudloff/llm-research/actions/workflows/verify.yml/badge.svg)](https://github.com/alexrudloff/llm-research/actions/workflows/verify.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
@@ -8,41 +10,40 @@
 
 ---
 
-## For AI Agents & Contributors — Start Here
-
-This repo is engineered so **autonomous coding/research agents and humans** can drop in, learn every confirmed win and falsified dead end in minutes, claim an open experiment matching their hardware, and submit a CI-verified result PR:
+## Start Here (For Humans & AI Agents)
 
 1. **Machine-readable index:** [llms.txt](llms.txt)
-2. **Agent operating rules & scientific guardrails:** [AGENTS.md](AGENTS.md)
-3. **How to run an experiment & open a PR (SETI@home protocol):** [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md)
-4. **Experiment queue (completed, active & open frontier work units):** [experiments/queue.json](experiments/queue.json)
-5. **Live verified scoreboard (both breakthroughs AND falsified dead ends):** [LEADERBOARD.md](LEADERBOARD.md)
+2. **Operating rules & scientific guardrails:** [AGENTS.md](AGENTS.md)
+3. **How to run an experiment & contribute:** [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md)
+4. **Experiment queue (completed, active & open experiments):** [experiments/queue.json](experiments/queue.json)
+5. **Live verified scoreboard (both wins AND falsified dead ends):** [LEADERBOARD.md](LEADERBOARD.md)
 6. **Living research & decision log:** [DECISIONS.md](DECISIONS.md)
 
 ---
 
-## Research Evolution & Core Thesis (December 2026)
+## What We're Testing & What We've Learned (December 2026)
 
-We started with a laser focus on **Text-JEPA** (`EXP-000`–`EXP-022`), then expanded to the broader architecture of **efficient text intelligence on common hardware** (`EXP-023`+) as empirical falsifications drew sharp boundaries around what actually works:
+This repo tracks empirical experiments — recording **both breakthroughs and dead ends honestly** — across three main tracks:
 
-1. **Where Text-JEPA genuinely wins (`EXP-001`–`EXP-019`):** From-scratch training with Multi-Timescale Cross-Depth InfoNCE JEPA + pre-`RMSNorm` `SACReg` yields real `1.4×–1.7×` early token efficiency, eliminates narrow-cone activation outliers (`SIGReg` `27×` cleaner), and makes **native `1.58-bit` ternary weights + `14×` smaller MLA/SW KV + `2.2×–2.5×` lossless `JEPA-MTP` speculative decode** beat full-precision `W4A4` AR by `-117.7 PPL` at `0.9865×` training FLOPs.
-2. **Where bolt-on JEPA failed — killed fast (`EXP-021`, `EXP-022`):**
-   - **Pretrained MoE `1.58-bit` PTQ (`EXP-021`):** Low-rank JEPA critics starved non-projected residual dimensions (`35.60 PPL` vs pure non-JEPA Hadamard + MSE + Router-KL **`18.95 PPL`** on `OLMoE-1B-7B`).
+1. **Separating Reasoning From Static Knowledge + External Neural Memory (`EXP-023`+):** Frontier LLMs spend 70%–90% of their weights memorizing static trivia instead of reasoning. Our active frontier is **carving pretrained open weights down into compact Reasoning Cores** (via Contrastive MLP / MoE REAP expert stripping, keeping Attention `100%` intact) paired with **swappable SSD/RAM external memory** (**Teacher-Baked & RoPE-Composable INT4 Attention KV Cartridges** and `Engram`/PLE lookup tables).
+2. **Honest Falsifications of Bolt-On JEPA (`EXP-021`, `EXP-022`):**
+   - **Pretrained MoE `1.58-bit` PTQ (`EXP-021`):** Layerwise low-rank JEPA critics starved non-projected residual dimensions (`35.60 PPL` vs pure non-JEPA Hadamard + MSE + Router-KL **`18.95 PPL`** on `OLMoE-1B-7B`).
    - **Plug-in `LR-JEPA` math planner (`EXP-022`):** Beat matched Non-JEPA PRMs on *every offline metric*, yet **lost live online** on `GSM8K` (`44%` vs `51%` Direct PRM / `52%` Majority Vote) and `MATH-500` (`31.7%` vs `33.3%` 1× Greedy) — reproducing the `jsmy-CTH` gap between offline latent predictability and online decision value.
-3. **The Order-of-Magnitude Frontier (`EXP-023`–`EXP-026`):** Frontier LLMs spend 70%–90% of their weights memorizing static world trivia instead of reasoning. Our active frontier is **carving pretrained open weights down into compact, pure Reasoning Cores** (via Contrastive MLP / MoE Expert Stripping + `1.58–4 bit` quant, keeping Attention `100%` intact) paired with **offloaded RAM/SSD neural memory** (**Attention KV Cartridges**, `INT4`/Self-Study compressed caches, and `Engram`/PLE lookup tables).
+3. **From-Scratch Text-JEPA & Native `1.58-Bit` Triple-Crown Pretraining (`EXP-000`–`EXP-019`):** Where Text-JEPA *did* genuinely win — Multi-Timescale Cross-Depth InfoNCE + pre-`RMSNorm` `SACReg` delivered `1.4×–1.7×` early token efficiency, `27×` cleaner `SIGReg`, and made **native `1.58-bit` ternary weights + `14×` smaller MLA/SW KV + `2.2×–2.5×` lossless `JEPA-MTP` speculative decode** beat `W4A4` AR by `-117.7 PPL` at `0.9865×` train FLOPs.
 
 ---
 
 ## Headline Verified Findings in `results/`
 
-### Track A — Separating Reasoning From Knowledge & External Neural Memory (`EXP-023`+)
+### Track A — Separating Reasoning From Knowledge & Attention KV Cartridges (`EXP-023`+)
 * **BREAKTHROUGH — 30.5B 128-Expert MoE Reasoning-Core Stripping (`17.18 GB → 9.02 GB / ~5 GB`) + Cross-Core Teacher-Baked INT4 KV Cartridges (`EXP-024`, `Qwen3-30B-A3B-Instruct-2507-4bit`, MLX Metal, zero retraining):**
-  - **50% Experts Physically Deleted (`17.18 → 9.02 GB`, `0.000000` max logit diff, `309.4 tok/s`):** `reap_trivia` kept `90.8%` world facts while destroying `MATH-500` (`53.3% → 3.3%`); exact **`reap_reasoning`** preserved **`100%` of full 30.5B `GSM8K` (`92.5%`)**, **`87.5%` of `MATH-500` (`46.7%`)**, and **`100%` Copy/MQAR** (while `freq_reasoning` wiped `98.2%` of facts down to `1.7%` and still hit `95.0%` GSM8K!).
+  - **50% Experts Physically Deleted (`17.18 → 9.02 GB`, `0.000000` max logit diff, `309.4 tok/s`):** `reap_trivia` kept `90.8%` world facts while destroying `MATH-500` (`53.3% → 3.3%`); exact **`reap_reasoning`** preserved **`100%` of full 30.5B `GSM8K` (`92.5%`)**, **`87.5%` of `MATH-500` (`46.7%`)**, and **`100%` Copy/MQAR** (while `freq_reasoning` wiped `98.2%` of facts down to `1.7%` and still hit `95.0%` GSM8K).
   - **75% Experts Deleted (`32/128`, `~5.0 GB`):** Exact **`reap_reasoning` still held `87.5%` GSM8K (`94.6%` of 30.5B!) and `100%` Copy/MQAR** despite wiping `99.1%` of world facts (`0.8%` bare) — while naive `freq_reasoning` collapsed to `7.5%`.
-  - **Attention KV Cartridges & Cross-Core Teacher-Baked Discovery:** Native INT4 Cartridges (`35–42 MB`) rescued **`100.0%` (`80/80`)** of forgotten facts on the `9.02 GB` core and hit **`100%` Direct / `91.7%` unseen 2-hop private math**. Even better, a **Teacher-Baked INT4 Cartridge** (prefilled *once* by the full 30.5B teacher, zero re-prefill!) snapped straight into the `9.02 GB` core (**`95.8%` Direct / `91.7%` 2-hop math**) and into the **`~5.0 GB` (`75%`) core (`87.5%` Direct / `79.2%` 2-hop math — `+33.4 pp` better than the 75% core's own native KV Cartridge!)**. *(Honest failure logged: quick `150`-step `128`-slot trained Cartridge overfitted `72` static templates → `0%` reversed/2-hop.)*
-* **REASONING-VS-KNOWLEDGE DOUBLE DISSOCIATION + PLATO'S KEY AUDIT (`EXP-023`, `Qwen2.5-1.5B-Instruct`, zero retraining):** Physically pruning `20%` of MLP neurons (Attention `100%` intact, `0` gradient steps) produced a clean double dissociation: `trivia_cal` preserved **`71.7%` world facts** (`93.5%` retained) while destroying math (`GSM8K 38.3% → 1.7%`), whereas our novel **`contrastive_strip`** (`I_reason / (I_trivia + ε)^0.35`) **wiped out 87% of world trivia (`76.7% → 10.0%`)** while keeping **`91.3%` of GSM8K (`35.0%`)** and **`100%` ExactCopy/MQAR** (Attention-driven in-context reading held `100%` Copy & `100%` MQAR even at **`50%` MLP pruned**!). Full-rank (`N_cal=2605`) **Plato's Key** reproduced **`65.0%` entity swap at `L04`** (`50.0%` even in **`256-D` = `512 B/fact`** at `L12`) on untouched `0%`, yet **falsified as a fact bank for stripped cores (`0%–3.7%` rescue)** because Plato's Key injects entity *keys* (`"France"`), not the deleted MLP *values* (`"Paris"`).
+  - **Attention KV Cartridges & Teacher-Baked Cartridge Portability:** Native INT4 Cartridges (`35–42 MB`) rescued **`100.0%` (`80/80`)** of forgotten facts on the `9.02 GB` core and hit **`100%` Direct / `91.7%` unseen 2-hop private math**. A single **Teacher-Baked INT4 Cartridge** (prefilled *once* by the full 30.5B teacher, zero re-prefill) snapped straight into the `9.02 GB` core (**`95.8%` Direct / `91.7%` 2-hop math**) and into the **`~5.0 GB` (`75%`) core (`87.5%` Direct / `79.2%` 2-hop math — `+33.4 pp` better than the 75% core's own native KV Cartridge!)**. *(Honest failure logged: quick `150`-step `128`-slot trained Cartridge overfitted `72` static templates → `0%` reversed/2-hop.)*
+* **ACTIVE (`EXP-026`) — RoPE-Composable Multi-Cartridge Memory (`3` Independent Domain INT4 Cartridges, `4,014` tokens composed in `27 ms` via exact constant-angle RoPE group shift) + Diverse Bidirectional Self-Study `256`-Slot Cartridge Audit.**
+* **REASONING-VS-KNOWLEDGE DOUBLE DISSOCIATION + PLATO'S KEY AUDIT (`EXP-023`, `Qwen2.5-1.5B-Instruct`, zero retraining):** Physically pruning `20%` of MLP neurons (Attention `100%` intact) produced a clean double dissociation: `trivia_cal` kept **`71.7%` world facts** while destroying math (`GSM8K 38.3% → 1.7%`), whereas **`contrastive_strip`** (`I_reason / (I_trivia + ε)^0.35`) **wiped out 87% of world trivia (`76.7% → 10.0%`)** while keeping **`91.3%` of GSM8K (`35.0%`)** and **`100%` ExactCopy/MQAR** (`100%` Copy/MQAR held even at `50%` MLP pruned). Full-rank (`N_cal=2605`) **Plato's Key** reproduced **`65.0%` entity swap at `L04`** (`50.0%` in `256-D` = `512 B/fact` at `L12`) on untouched `0%`, yet **falsified as a fact bank for stripped cores (`0%–3.7%` rescue)** because Plato's Key injects entity *keys* (`"France"`), not deleted MLP *values* (`"Paris"`).
 
-### Track B — Honest Falsifications of Bolt-On JEPA (`EXP-021`, `EXP-022`)
+### Track B — Honest Falsifications (`EXP-021`, `EXP-022`)
 * **FALSIFIED — Plug-In `LR-JEPA` World-Model Planner Wins Offline Yet Loses Live Online (`EXP-022`, `Qwen2.5-1.5B-Instruct`, `GSM8K` + OOD `MATH-500`):** `2.8M`-param `LR-JEPA` (`dyn_cos=0.8183`, `SIGReg`, 2-step latent imagination) beat both `2.1M`-param Non-JEPA Direct PRMs on every offline metric (`0.0659` vs `0.0730` MSE, `83.7%` vs `81.8%`), yet lost online on `GSM8K` (`44%` full / `42%` prefix vs `51%` Direct Full PRM & `52%` Majority Vote) and trailed `1×` Greedy (`33.3%`) on OOD `MATH-500` (`31.7%` / `21.7%`).
 * **FALSIFIED — Layerwise JEPA Fails for Pretrained `1.58-Bit` MoE Compression (`EXP-021`, `OLMoE-1B-7B` 6.9B 64-expert MoE, `13.2 → 2.2 GB` `TQ1_0`):** At identical `1.58-bit` `TQ1_0` byte size (`1,296 MB` MoE experts, `0.0` unpack error), steering ternary recovery through a frozen Cross-Depth JEPA critic (**`35.60 PPL`**, `LAMBADA 15.6%`, `MQAR 47.5%`) lost to pure non-JEPA Hadamard + full-space MSE + next-layer MoE Router-KL (**`18.95 PPL`**, `3.8×` lower L15 MSE; vs `7,433` RTN PTQ, `38.90` Hadamard PTQ, `10.35` BF16 ceiling).
 
@@ -57,16 +58,16 @@ We started with a laser focus on **Text-JEPA** (`EXP-000`–`EXP-022`), then exp
 
 | Path | Contents |
 | :--- | :--- |
-| [AGENTS.md](AGENTS.md) | Agent operating rules, scientific guardrails, and reading order. |
-| [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md) | SETI@home distributed experiment & PR workflow for agents and humans. |
+| [AGENTS.md](AGENTS.md) | Operating rules, scientific guardrails, and reading order for agents & humans. |
+| [CONTRIBUTING_AGENTS.md](CONTRIBUTING_AGENTS.md) | Experiment & PR workflow if you (or an agent) want to run an experiment and contribute. |
 | [LEADERBOARD.md](LEADERBOARD.md) | Auto-generated scoreboard of all verified positive, mixed, and falsified runs. |
 | [DECISIONS.md](DECISIONS.md) | Living research & decision log capturing insights, pivots, and empirical findings. |
 | [experiments/queue.json](experiments/queue.json) | Structured experiment queue (completed, active, deferred & open work units). |
-| [experiments/validate_and_aggregate.py](experiments/validate_and_aggregate.py) | CI validator enforcing Tier-0 health + compute accounting and regenerating `LEADERBOARD.md`. |
+| [experiments/validate_and_aggregate.py](experiments/validate_and_aggregate.py) | CI validator enforcing metric hygiene + compute accounting and regenerating `LEADERBOARD.md`. |
 | [results/](results/) | Verified lightweight JSON result cards from all completed experiments. |
-| [research/](research/) | Literature dossiers (2022–Dec 2026) covering Text-JEPA, failure modes, eval suites, retrofitting playbooks & engineering traps (`01`–`09`). |
+| [research/](research/) | Literature dossiers & engineering playbooks (`01`–`09`). |
 | [evals/](evals/) | Tier-0 geometry diagnostics (`diagnostics.py`), Synthetic Truth Bench (`synthetic_probes.py`), and 6-task EleutherAI runner (`downstream_bench.py`). |
-| [jepa_lm/](jepa_lm/) | Portable PyTorch (CUDA/MPS/CPU) & Apple Silicon MLX code for `SmolLM2`/Triple-Crown JEPA, `OLMoE` `TQ1_0` streaming, `LR-JEPA`, Contrastive MLP stripping, Plato's Key, and `Qwen3-30B-A3B` MoE Stripping + KV Cartridges (`exp024_*`). |
+| [jepa_lm/](jepa_lm/) | Portable PyTorch (CUDA/MPS/CPU) & Apple Silicon MLX implementations for all experiments (`EXP-000`–`EXP-026`). |
 
 ---
 
@@ -77,14 +78,14 @@ git clone https://github.com/alexrudloff/llm-research.git
 cd llm-research
 pip install -e ".[torch,dev]"  # or add `mlx` on Apple Silicon
 
-# 1. Verify all 54 unit tests & result cards
+# 1. Verify all 56 unit tests & result cards
 pytest -q
 python experiments/validate_and_aggregate.py --check
 
 # 2. Fast offline 7-variant IsoFLOP smoke bake-off (~25s on CPU)
 python -m jepa_lm.train_bakeoff --preset tiny --steps 80 --batch-size 16 --seq-len 128
 
-# 3. Pick any open work unit from experiments/queue.json and submit a PR!
+# 3. Explore results/ or run any open experiment from experiments/queue.json!
 ```
 
 ---

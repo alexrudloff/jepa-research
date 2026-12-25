@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "project": "alexrudloff/llm-research",
-  "protocol": "SETI@home distributed agent & human experiment queue for radically efficient LLMs on common hardware. Pick any OPEN work unit fitting your hardware, run the exact command (or a documented ablation), commit a verified JSON card under results/, run experiments/validate_and_aggregate.py, and open a PR. Negative/falsified results are first-class contributions.",
+  "protocol": "Alex's open LLM efficiency experiment queue (humans & AI agents welcome). Pick any OPEN work unit fitting your hardware, run the exact command (or a documented ablation), commit a verified JSON card under results/, run experiments/validate_and_aggregate.py, and open a PR. Negative/falsified results are first-class entries.",
   "work_units": [
     {
       "id": "EXP-001",
@@ -332,7 +332,7 @@
       "id": "EXP-026",
       "title": "Composable Multi-Cartridge Attention Memory & Engram/PLE RAM Lookup Offloading on Stripped MoE Reasoning Cores",
       "modality": "text",
-      "status": "open",
+      "status": "in_progress",
       "priority": "P0",
       "hardware_tier": "apple_silicon_32gb_or_single_gpu_24gb",
       "estimated_runtime": "30-60 min",
